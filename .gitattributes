@@ -1,0 +1,2 @@
+# Biome formats with LF; keep working copies LF even when core.autocrlf=true.
+* text=auto eol=lf

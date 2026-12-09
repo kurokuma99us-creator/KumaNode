@@ -1,0 +1,125 @@
+/**
+ * @file Composition root wiring repositories and all KumaNode domain services.
+ */
+import type { WorkspaceSnapshot } from '../../shared/domain/platform.ts';
+import type { Repositories } from '../db/index.ts';
+import { openRepositories } from '../db/index.ts';
+import { AssetService } from '../domain/asset-service.ts';
+import { AuditService } from '../domain/audit-service.ts';
+import { AuthService } from '../domain/auth-service.ts';
+import { BackupService } from '../domain/backup-service.ts';
+import { DemoService } from '../domain/demo-service.ts';
+import { GitReaderService } from '../domain/git-reader.ts';
+import { NetworkService } from '../domain/network-service.ts';
+import { ProjectNodeService } from '../domain/project-node-service.ts';
+import { ProposalService } from '../domain/proposal-service.ts';
+import { ToolService } from '../domain/tool-service.ts';
+import { log } from '../infra/log.ts';
+import { RulesService } from '../rules/rules-service.ts';
+
+/** All runtime services exposed to Express routers and server lifecycle hooks. */
+export type Services = {
+  repos: Repositories;
+  auth: AuthService;
+  audit: AuditService;
+  network: NetworkService;
+  backup: BackupService;
+  nodes: ProjectNodeService;
+  proposals: ProposalService;
+  assets: AssetService;
+  demos: DemoService;
+  git: GitReaderService;
+  rules: RulesService;
+  tools: ToolService;
+  getPort: () => number;
+  buildWorkspaceSnapshot: (includeDataDirectory: boolean) => WorkspaceSnapshot;
+  close: () => Promise<void>;
+};
+
+/** Constructs the complete KumaNode service graph for production or test execution. */
+export function createServices(options: {
+  dataDirectory: string;
+  dbPath?: string;
+  getPort: () => number;
+  enableDemoListeners?: boolean;
+  enableBackupScheduler?: boolean;
+}): Services {
+  const repos = openRepositories({ dataDirectory: options.dataDirectory, dbPath: options.dbPath });
+  // Repair group statuses that predate automatic rollup (e.g. a 待辦 milestone whose task is already done).
+  repos.db.transaction(() => repos.nodes.rollupAllGroupStatuses());
+  const auth = new AuthService(repos);
+  const prunedLoopbackTokens = auth.pruneIdleLoopbackTokens();
+  if (prunedLoopbackTokens > 0) {
+    log.info('services.auth', 'pruned idle loopback browser tokens', { count: prunedLoopbackTokens });
+  }
+  const audit = new AuditService(repos);
+  const network = new NetworkService(repos);
+  const backup = new BackupService(repos);
+  const demos = new DemoService({
+    repos,
+    auth,
+    network,
+    audit,
+    enableListeners: options.enableDemoListeners ?? true,
+    getAppPort: options.getPort,
+  });
+  const nodes = new ProjectNodeService({
+    repos,
+    audit,
+    getDemoPortStart: () => network.getConfig().demoPortStart,
+    onProjectChanged: project => {
+      demos.syncProjectServer(project).catch(log.degraded('services.demoSync', { projectId: project.id }));
+    },
+    onProjectDeleted: projectId => {
+      demos.stopProjectServer(projectId).catch(log.degraded('services.demoStop', { projectId }));
+    },
+  });
+  const proposals = new ProposalService({ repos, nodes, audit });
+  const assets = new AssetService({ repos, audit });
+  const git = new GitReaderService(repos);
+  const rules = new RulesService(repos);
+  const tools = new ToolService(repos);
+
+  if (options.enableBackupScheduler ?? true) {
+    backup.startScheduler();
+  }
+
+  const buildWorkspaceSnapshot = (includeDataDirectory: boolean): WorkspaceSnapshot => ({
+    version: repos.bus.workspaceVersion,
+    dataDirectory: includeDataDirectory ? repos.db.dataDirectory : '',
+    projects: repos.nodes.listProjects(),
+    nodes: repos.nodes.listAllNodes(),
+    proposals: repos.writebacks.listAllProposals(),
+    progressLogs: repos.writebacks.listAllProgress(),
+    sessions: repos.writebacks.listAllSessions(),
+    demoPublishes: repos.writebacks.listAllDemos(),
+    demoPorts: demos.listPortRuntimes(),
+    members: auth.listMembers(),
+    backup: backup.getStatus(),
+  });
+
+  const close = async () => {
+    backup.stopScheduler();
+    await demos.closeAll();
+    await tools.closeAll();
+    repos.db.close();
+  };
+
+  return {
+    repos,
+    auth,
+    audit,
+    network,
+    backup,
+    nodes,
+    proposals,
+    assets,
+    demos,
+    git,
+    rules,
+    tools,
+    getPort: options.getPort,
+    buildWorkspaceSnapshot,
+    close,
+  };
+}

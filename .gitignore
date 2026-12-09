@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-cli/
+data/
+launcher/.cache/
+.env
+*.log
+.DS_Store
+Thumbs.db
+
+# launcher build output
+KumaNode.exe

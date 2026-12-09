@@ -1,0 +1,52 @@
+/**
+ * @file Single mid-dark "Dusk Slate" design tokens for KumaNode.
+ * Soft slate-blue twilight surfaces (#1b2029 canvas) engineered for long sessions and clean H5 game framing.
+ */
+
+:root {
+  color-scheme: dark;
+  font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif;
+  --canvas: #1b2029;
+  --sidebar: #1f2530;
+  --panel: #242b38;
+  --panel-elevated: #2a3241;
+  --card: #2d3646;
+  --card-hover: #343f52;
+  --well: #171c24;
+  --input-bg: #1c222d;
+
+  --border: rgba(168, 186, 218, 0.14);
+  --border-strong: rgba(168, 186, 218, 0.26);
+  --border-accent: rgba(122, 162, 247, 0.5);
+
+  --text: #e7edf6;
+  --text-secondary: #bcc6d8;
+  --muted: #8d99ae;
+
+  --accent: #7aa2f7;
+  --accent-soft: rgba(122, 162, 247, 0.15);
+  --accent-strong: #9bb8ff;
+  --teal: #56ccb8;
+  --teal-soft: rgba(86, 204, 184, 0.15);
+
+  --status-todo: #8d99ae;
+  --status-doing: #6ea8fe;
+  --status-blocked: #ef7888;
+  --status-review: #eab354;
+  --status-done: #4cc99b;
+
+  --danger: #ef7888;
+  --danger-soft: rgba(239, 120, 136, 0.14);
+  --warn: #eab354;
+  --warn-soft: rgba(234, 179, 84, 0.15);
+  --success: #4cc99b;
+  --success-soft: rgba(76, 201, 155, 0.15);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 2px 10px rgba(8, 12, 20, 0.25);
+  --shadow-md: 0 10px 28px rgba(8, 12, 20, 0.42);
+  --sidebar-width: 272px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}

@@ -1,8 +1,9 @@
 /**
  * @file System Settings view: scheduled `VACUUM INTO` backups, remote-device listener toggle & allowed hosts,
- * member management, 5-minute QR Code device pairing and one-time CLI token issuance/revocation.
+ * `kn` CLI install instructions for other machines, member management, 5-minute QR Code device pairing and one-time
+ * CLI token issuance/revocation.
  */
-import { HardDriveDownload, KeyRound, QrCode, Shield, Trash2, UserPlus } from 'lucide-react';
+import { HardDriveDownload, KeyRound, QrCode, Shield, Terminal, Trash2, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   LOOPBACK_TOKEN_IDLE_DAYS,
@@ -184,6 +185,15 @@ export function SettingsView() {
   }
 
   const memberNameById = new Map(snap.members.map(m => [m.id, m.name]));
+  // Address other machines should use: on this machine prefer the last reachable LAN/VPN/custom endpoint, elsewhere the
+  // origin this browser actually reached (which also covers an HTTPS reverse proxy).
+  const shareBaseUrl = auth?.isTrueLoopback
+    ? (snap.endpoints[snap.endpoints.length - 1]?.url ?? `http://127.0.0.1:${snap.port}`)
+    : window.location.origin;
+  const shareBaseIsLocal = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(shareBaseUrl);
+  const windowsInstall = `irm '${shareBaseUrl}/api/cli/install.ps1' | iex`;
+  const posixInstall = `curl -fsSL '${shareBaseUrl}/api/cli/install.sh' | sh`;
+  const loginCommand = `kn login ${shareBaseUrl} --token <CLI Token>`;
   const loopbackTokens = snap.tokens.filter(t => t.origin === 'loopback');
   const issuedTokens = snap.tokens.filter(t => t.origin !== 'loopback');
   const loopbackLastUsedAt = loopbackTokens.reduce<string | undefined>(
@@ -311,6 +321,61 @@ export function SettingsView() {
         </div>
       </div>
 
+      {/* kn CLI install for other machines */}
+      <div className="panel stack">
+        <h3 className="panel-title">
+          <Terminal size={16} />
+          <span>在其他電腦安裝 kn 指令</span>
+        </h3>
+        <div className="muted" style={{ fontSize: 13 }}>
+          其他電腦不用安裝 KumaNode 伺服器，只要裝 kn 指令，代理就能透過它連到這台伺服器。需要先裝 Node.js 24 以上和
+          Git。
+        </div>
+        {!snap.cliAvailable ? (
+          <div style={{ color: 'var(--warn)', fontSize: 13 }}>
+            ⚠ 伺服器上還沒有 dist-cli/kn.mjs，請在伺服器上執行 <code className="mono">npm run build:cli</code>
+            後再使用下面的安裝指令。
+          </div>
+        ) : null}
+        {shareBaseIsLocal ? (
+          <div style={{ color: 'var(--warn)', fontSize: 13 }}>
+            ⚠ 目前只有本機位址。其他電腦要連進來，請先在上方勾選「開放其他裝置連線」並套用。
+          </div>
+        ) : null}
+        <div className="stack" style={{ gap: 4 }}>
+          <span className="muted">1. Windows：在 PowerShell 執行</span>
+          <div className="row-between">
+            <code className="mono" style={{ wordBreak: 'break-all', color: 'var(--teal)' }}>
+              {windowsInstall}
+            </code>
+            <CopyButton text={windowsInstall} />
+          </div>
+          <span className="muted">macOS / Linux：在終端機執行</span>
+          <div className="row-between">
+            <code className="mono" style={{ wordBreak: 'break-all', color: 'var(--teal)' }}>
+              {posixInstall}
+            </code>
+            <CopyButton text={posixInstall} />
+          </div>
+          <span className="muted" style={{ fontSize: 12 }}>
+            也可以手動
+            <a href="/api/cli/kn.mjs" download="kn.mjs">
+              下載 kn.mjs
+            </a>
+            ，再用 <code className="mono">node kn.mjs</code> 執行。
+          </span>
+        </div>
+        <div className="stack" style={{ gap: 4 }}>
+          <span className="muted">2. 重新開啟終端機，用擁有者發給你的 CLI Token 登入</span>
+          <div className="row-between">
+            <code className="mono" style={{ wordBreak: 'break-all', color: 'var(--teal)' }}>
+              {loginCommand}
+            </code>
+            <CopyButton text={loginCommand} />
+          </div>
+        </div>
+      </div>
+
       {/* Members, QR Pairing & CLI Tokens (Owner Only) */}
       {isOwner ? (
         <div className="panel stack">
@@ -434,11 +499,10 @@ export function SettingsView() {
                     </button>
                   </div>
                   <code className="mono" style={{ wordBreak: 'break-all', color: 'var(--teal)' }}>
-                    kn login {snap.endpoints[snap.endpoints.length - 1]?.url ?? `http://127.0.0.1:${snap.port}`} --token{' '}
-                    {issuedCliToken.plaintext}
+                    kn login {shareBaseUrl} --token {issuedCliToken.plaintext}
                   </code>
                   <CopyButton
-                    text={`kn login ${snap.endpoints[snap.endpoints.length - 1]?.url ?? `http://127.0.0.1:${snap.port}`} --token ${issuedCliToken.plaintext}`}
+                    text={`kn login ${shareBaseUrl} --token ${issuedCliToken.plaintext}`}
                     label="複製 kn login 指令"
                     variant="primary"
                   />

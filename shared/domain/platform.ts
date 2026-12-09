@@ -47,6 +47,8 @@ export type SystemSettingsSnapshot = {
   backup: BackupStatus;
   members: Member[];
   tokens: PublicAccessToken[];
+  /** Whether this server can hand out the `kn` CLI (`/api/cli/*`); false until `npm run build:cli` has run. */
+  cliAvailable: boolean;
 };
 
 /** Incremental SSE workspace patch pushed to connected web clients. */

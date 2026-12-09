@@ -7,6 +7,7 @@ import { openRepositories } from '../db/index.ts';
 import { AssetService } from '../domain/asset-service.ts';
 import { AuditService } from '../domain/audit-service.ts';
 import { AuthService } from '../domain/auth-service.ts';
+import { defaultCliBundlePath } from '../domain/cli-install.ts';
 import { BackupService } from '../domain/backup-service.ts';
 import { DemoService } from '../domain/demo-service.ts';
 import { GitReaderService } from '../domain/git-reader.ts';
@@ -32,6 +33,8 @@ export type Services = {
   rules: RulesService;
   tools: ToolService;
   getPort: () => number;
+  /** Absolute path of the bundled `kn` CLI served to other machines (`dist-cli/kn.mjs` by default). */
+  cliBundlePath: string;
   buildWorkspaceSnapshot: (includeDataDirectory: boolean) => WorkspaceSnapshot;
   close: () => Promise<void>;
 };
@@ -43,6 +46,7 @@ export function createServices(options: {
   getPort: () => number;
   enableDemoListeners?: boolean;
   enableBackupScheduler?: boolean;
+  cliBundlePath?: string;
 }): Services {
   const repos = openRepositories({ dataDirectory: options.dataDirectory, dbPath: options.dbPath });
   // Repair group statuses that predate automatic rollup (e.g. a 待辦 milestone whose task is already done).
@@ -119,6 +123,7 @@ export function createServices(options: {
     rules,
     tools,
     getPort: options.getPort,
+    cliBundlePath: options.cliBundlePath ?? defaultCliBundlePath(),
     buildWorkspaceSnapshot,
     close,
   };

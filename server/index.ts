@@ -35,6 +35,7 @@ export async function startServer(options?: {
   enableBackupScheduler?: boolean;
   staticDir?: string;
   cliBundlePath?: string;
+  remoteClientPath?: string;
 }): Promise<RunningServer> {
   const dataDirectory = options?.dataDirectory ?? resolveDataDirectory();
   configureLog({ directory: join(dataDirectory, 'logs') });
@@ -47,6 +48,7 @@ export async function startServer(options?: {
     enableDemoListeners: options?.enableDemoListeners ?? true,
     enableBackupScheduler: options?.enableBackupScheduler ?? true,
     cliBundlePath: options?.cliBundlePath,
+    remoteClientPath: options?.remoteClientPath,
   });
 
   const app = createApp(services, { staticDir: options?.staticDir });

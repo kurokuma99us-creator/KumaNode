@@ -17,6 +17,7 @@
     "build:cli": "esbuild cli/index.ts --bundle --platform=node --target=node24 --format=esm --outfile=dist-cli/kn.mjs --banner:js=\"#!/usr/bin/env node\"",
     "build:web": "vite build",
     "build:launcher": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-launcher.ps1",
+    "build:remote": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-launcher.ps1 -Remote",
     "build": "npm run typecheck && npm run build:cli && npm run build:web",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src server shared cli tests",

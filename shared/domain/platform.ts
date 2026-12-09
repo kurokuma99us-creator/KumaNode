@@ -49,6 +49,18 @@ export type SystemSettingsSnapshot = {
   tokens: PublicAccessToken[];
   /** Whether this server can hand out the `kn` CLI (`/api/cli/*`); false until `npm run build:cli` has run. */
   cliAvailable: boolean;
+  /** Whether `/api/cli/KumaNodeRemote.exe` is available; false until `npm run build:remote` has run. */
+  remoteClientAvailable: boolean;
+};
+
+/** A downloadable file the server can hand out, with its SHA-256 so clients can detect updates. */
+export type CliManifestFile = { available: true; sha256: string; bytes: number } | { available: false };
+
+/** `GET /api/cli/manifest`: public description of the `kn` bundle and the Windows remote workbench. */
+export type CliManifest = {
+  minNodeMajor: number;
+  kn: CliManifestFile;
+  remoteClient: CliManifestFile;
 };
 
 /** Incremental SSE workspace patch pushed to connected web clients. */

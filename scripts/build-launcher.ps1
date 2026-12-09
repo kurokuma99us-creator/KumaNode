@@ -1,5 +1,7 @@
 #Requires -Version 5.1
-param([string]$OutputPath = '')
+# Builds KumaNode.exe (local launcher: runs the server from this checkout), or with -Remote builds
+# dist-remote/KumaNodeRemote.exe (remote workbench: connects to a KumaNode server elsewhere and manages kn).
+param([string]$OutputPath = '', [switch]$Remote)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -10,7 +12,9 @@ $WebView2Version = '1.0.2903.40'
 $WebView2Dir = Join-Path $CacheDir ("webview2-$WebView2Version")
 $EmbeddedDir = Join-Path $CacheDir 'embedded'
 $IconPath = Join-Path $CacheDir 'kumanode.ico'
-$OutputExe = if ($OutputPath) { $OutputPath } else { Join-Path $ProjectRoot 'KumaNode.exe' }
+$DefaultOutput = if ($Remote) { Join-Path $ProjectRoot 'dist-remote\KumaNodeRemote.exe' } else { Join-Path $ProjectRoot 'KumaNode.exe' }
+$OutputExe = if ($OutputPath) { $OutputPath } else { $DefaultOutput }
+New-Item -ItemType Directory -Force -Path (Split-Path $OutputExe -Parent) | Out-Null
 
 $CscPath = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $CscPath)) {
@@ -145,7 +149,13 @@ try {
     foreach ($data in $pngImages) { $bw.Write($data) }
 } finally { $bw.Dispose(); $icoStream.Dispose() }
 
-$Sources = Get-ChildItem -Path $LauncherDir -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName }
+if ($Remote) {
+    # The remote workbench reuses the launcher's logging, native helpers, icons and embedded WebView2 loading.
+    $Shared = @('ConfigAndEnv.cs', 'EmbeddedAssets.cs', 'LauncherLog.cs', 'NativeMethods.cs') | ForEach-Object { Join-Path $LauncherDir $_ }
+    $Sources = @($Shared) + @(Get-ChildItem -Path (Join-Path $LauncherDir 'remote') -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
+} else {
+    $Sources = Get-ChildItem -Path $LauncherDir -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName }
+}
 $CscArgs = @(
     '/nologo'
     '/target:winexe'
@@ -168,7 +178,7 @@ $CscArgs = @(
     ("/out:$OutputExe")
 ) + $Sources
 
-Write-Host "Compiling KumaNode.exe with csc.exe..."
+Write-Host ("Compiling " + (Split-Path $OutputExe -Leaf) + " with csc.exe...")
 & $CscPath @CscArgs
 if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE" }
 

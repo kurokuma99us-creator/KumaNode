@@ -1,10 +1,13 @@
 /**
  * @file `kn` CLI distribution for machines without a KumaNode checkout: the server hands out its own bundled
  * `dist-cli/kn.mjs` plus one-line install scripts (PowerShell for Windows, POSIX sh for macOS/Linux) that download it
- * from this server, wire a `kn` command onto the user's PATH and print the matching `kn login` line.
+ * from this server, wire a `kn` command onto the user's PATH and print the matching `kn login` line. It also serves
+ * the Windows remote workbench (`dist-remote/KumaNodeRemote.exe`) and a manifest that lets it keep `kn` up to date.
  */
-import { existsSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import type { CliManifest } from '../../shared/domain/platform.ts';
 
 /** Minimum Node.js major version the bundled CLI targets (`esbuild --target=node24`). */
 export const CLI_MIN_NODE_MAJOR = 24;
@@ -14,13 +17,53 @@ export function defaultCliBundlePath(): string {
   return resolve(join(process.cwd(), 'dist-cli', 'kn.mjs'));
 }
 
-/** True when the bundled CLI exists as a regular file. */
-export function isCliBundleAvailable(bundlePath: string): boolean {
+/** Default location of the Windows remote workbench built by `npm run build:remote`. */
+export function defaultRemoteClientPath(): string {
+  return resolve(join(process.cwd(), 'dist-remote', 'KumaNodeRemote.exe'));
+}
+
+/** True when `filePath` exists as a regular file. */
+export function isRegularFile(filePath: string): boolean {
   try {
-    return existsSync(bundlePath) && statSync(bundlePath).isFile();
+    return existsSync(filePath) && statSync(filePath).isFile();
   } catch {
     return false;
   }
+}
+
+/** True when the bundled CLI exists as a regular file. */
+export function isCliBundleAvailable(bundlePath: string): boolean {
+  return isRegularFile(bundlePath);
+}
+
+const digestCache = new Map<string, { mtimeMs: number; size: number; sha256: string }>();
+
+/** SHA-256 of a file, recomputed only when its size or mtime changes (a rebuilt bundle). */
+function fileDigest(filePath: string): { sha256: string; bytes: number } | null {
+  try {
+    const stat = statSync(filePath);
+    if (!stat.isFile()) return null;
+    const cached = digestCache.get(filePath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return { sha256: cached.sha256, bytes: stat.size };
+    }
+    const sha256 = createHash('sha256').update(readFileSync(filePath)).digest('hex');
+    digestCache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, sha256 });
+    return { sha256, bytes: stat.size };
+  } catch {
+    return null;
+  }
+}
+
+/** What this server can hand out, with hashes so clients can tell whether their copy is current. */
+export function buildCliManifest(bundlePath: string, remoteClientPath: string): CliManifest {
+  const kn = fileDigest(bundlePath);
+  const remote = fileDigest(remoteClientPath);
+  return {
+    minNodeMajor: CLI_MIN_NODE_MAJOR,
+    kn: kn ? { available: true, ...kn } : { available: false },
+    remoteClient: remote ? { available: true, ...remote } : { available: false },
+  };
 }
 
 /**

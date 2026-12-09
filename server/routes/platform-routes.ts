@@ -19,7 +19,7 @@ import {
 } from '../../shared/schemas/index.ts';
 import type { Services } from '../bootstrap/services.ts';
 import { AppError } from '../core/errors.ts';
-import { isCliBundleAvailable } from '../domain/cli-install.ts';
+import { isCliBundleAvailable, isRegularFile } from '../domain/cli-install.ts';
 import { discoverReachableEndpoints } from '../infra/network.ts';
 import { authenticate, requireParam } from './route-utils.ts';
 
@@ -244,6 +244,7 @@ export function createPlatformRouter(services: Services): Router {
       members: isOwner ? services.auth.listMembers() : [identity.member],
       tokens: isOwner ? services.auth.listTokens() : [],
       cliAvailable: isCliBundleAvailable(services.cliBundlePath),
+      remoteClientAvailable: isRegularFile(services.remoteClientPath),
     };
     res.json(snapshot);
   });

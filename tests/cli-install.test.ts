@@ -1,14 +1,17 @@
 /**
  * @file `kn` CLI distribution: public `/api/cli/*` download and install-script routes, origin/quoting in generated
- * scripts, the settings `cliAvailable` flag, and (on Windows) a real `irm | iex` install into a temp folder.
+ * scripts, the settings `cliAvailable` flag, the hash manifest and remote workbench download, and (on Windows) a real
+ * `irm | iex` install into a temp folder.
  */
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
+import type { CliManifest } from '../shared/domain/platform.ts';
 import { buildPowerShellInstaller, buildShellInstaller, requestOrigin } from '../server/domain/cli-install.ts';
 import { startServer } from '../server/index.ts';
 
@@ -100,5 +103,56 @@ test('server hands out kn.mjs and install scripts without a token', async () => 
     rmSync(dataDir, { recursive: true, force: true });
     rmSync(bundleDir, { recursive: true, force: true });
     rmSync(installDir, { recursive: true, force: true });
+  }
+});
+
+test('manifest reports kn and remote workbench hashes; the exe downloads without a token', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'kn-cli-manifest-data-'));
+  const fileDir = mkdtempSync(join(tmpdir(), 'kn-cli-manifest-files-'));
+  const bundlePath = join(fileDir, 'kn.mjs');
+  const exePath = join(fileDir, 'KumaNodeRemote.exe');
+  const running = await startServer({
+    port: 0,
+    dataDirectory: dataDir,
+    writeDiscovery: false,
+    enableDemoListeners: false,
+    enableBackupScheduler: false,
+    cliBundlePath: bundlePath,
+    remoteClientPath: exePath,
+  });
+  try {
+    const base = running.url;
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+
+    const empty = (await (await fetch(`${base}/api/cli/manifest`)).json()) as CliManifest;
+    assert.deepEqual(empty, { minNodeMajor: 24, kn: { available: false }, remoteClient: { available: false } });
+    const noExe = await fetch(`${base}/api/cli/KumaNodeRemote.exe`);
+    assert.equal(noExe.status, 404);
+    assert.match(((await noExe.json()) as { error: string }).error, /npm run build:remote/);
+
+    writeFileSync(bundlePath, FAKE_BUNDLE, 'utf8');
+    writeFileSync(exePath, 'MZ-fake-exe', 'utf8');
+
+    const full = (await (await fetch(`${base}/api/cli/manifest`)).json()) as CliManifest;
+    assert.deepEqual(full.kn, { available: true, sha256: sha(FAKE_BUNDLE), bytes: Buffer.byteLength(FAKE_BUNDLE) });
+    assert.deepEqual(full.remoteClient, { available: true, sha256: sha('MZ-fake-exe'), bytes: 11 });
+
+    // A rebuilt bundle (new size) gets a new hash instead of a stale cached one.
+    writeFileSync(bundlePath, `${FAKE_BUNDLE}// rebuilt\n`, 'utf8');
+    const rebuilt = (await (await fetch(`${base}/api/cli/manifest`)).json()) as CliManifest;
+    assert.equal(rebuilt.kn.available && rebuilt.kn.sha256, sha(`${FAKE_BUNDLE}// rebuilt\n`));
+
+    const exe = await fetch(`${base}/api/cli/KumaNodeRemote.exe`);
+    assert.equal(exe.status, 200);
+    assert.equal(exe.headers.get('content-type'), 'application/octet-stream');
+    assert.match(exe.headers.get('content-disposition') ?? '', /KumaNodeRemote\.exe/);
+    assert.equal(await exe.text(), 'MZ-fake-exe');
+
+    const settings = (await (await fetch(`${base}/api/settings`)).json()) as { remoteClientAvailable: boolean };
+    assert.equal(settings.remoteClientAvailable, true);
+  } finally {
+    await running.close();
+    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(fileDir, { recursive: true, force: true });
   }
 });

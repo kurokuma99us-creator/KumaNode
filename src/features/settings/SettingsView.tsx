@@ -3,7 +3,7 @@
  * `kn` CLI install instructions for other machines, member management, 5-minute QR Code device pairing and one-time
  * CLI token issuance/revocation.
  */
-import { HardDriveDownload, KeyRound, QrCode, Shield, Terminal, Trash2, UserPlus } from 'lucide-react';
+import { Download, HardDriveDownload, KeyRound, QrCode, Shield, Terminal, Trash2, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   LOOPBACK_TOKEN_IDLE_DAYS,
@@ -342,6 +342,29 @@ export function SettingsView() {
             ⚠ 目前只有本機位址。其他電腦要連進來，請先在上方勾選「開放其他裝置連線」並套用。
           </div>
         ) : null}
+        <div className="card stack" style={{ gap: 6 }}>
+          <strong>Windows：KumaNode 遠端工作檯</strong>
+          <span className="muted" style={{ fontSize: 13 }}>
+            一個程式包含工作檯介面，並會幫你安裝、更新和登入 kn。開啟後貼上伺服器位址或配對連結即可。
+          </span>
+          {snap.remoteClientAvailable ? (
+            <div className="row">
+              <a className="btn btn-primary btn-sm" href="/api/cli/KumaNodeRemote.exe" download="KumaNodeRemote.exe">
+                <Download size={13} /> 下載 KumaNodeRemote.exe
+              </a>
+              <span className="muted" style={{ fontSize: 12 }}>
+                未簽章的程式，Windows 可能會先跳出 SmartScreen 提示，選「其他資訊 → 仍要執行」。
+              </span>
+            </div>
+          ) : (
+            <span style={{ color: 'var(--warn)', fontSize: 13 }}>
+              ⚠ 伺服器上還沒有建置遠端工作檯，請在伺服器上執行 <code className="mono">npm run build:remote</code>。
+            </span>
+          )}
+        </div>
+        <span className="muted" style={{ fontSize: 13 }}>
+          或只安裝 kn 指令：
+        </span>
         <div className="stack" style={{ gap: 4 }}>
           <span className="muted">1. Windows：在 PowerShell 執行</span>
           <div className="row-between">

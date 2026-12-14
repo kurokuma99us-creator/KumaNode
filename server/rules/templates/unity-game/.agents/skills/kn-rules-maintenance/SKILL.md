@@ -13,6 +13,6 @@ description: 維護或評審 KumaNode 的 AGENTS.md、rules/common/、rules/proj
 
 ## 2. 修訂與本機同步
 
-- 在 KumaNode 網頁「專案規範」儲存「Unity 遊戲範本」或「專案專屬規範」修訂後，透過網頁唯讀「工作區差異預覽」或於本機工作樹執行 `kn rules diff` 核對新增、更新、納管與刪除差異。
-- 於工作樹執行 `kn rules apply` 同步全部受管檔案與 `rules/.kn-manifest.json`（不自動執行 Git 提交；若本機有衝突請先核對再視需要使用 `--force` 或從本機匯入 `rules/project/`）。
+- **專案規範自動匯入**：在主整合分支（如 `main`）提交 `rules/project/` 或 manifest 裡 `owner: project` 的技能後，KumaNode 伺服器會自動唯讀匯入已提交的內容（未提交的工作樹與任務分支不觸發，亦不寫入倉庫），不須手動匯入。
+- **通用規範與衝突處理**：在 KumaNode 網頁「專案規範」儲存「Unity 遊戲範本」或網頁端專案規範修訂後，透過網頁唯讀「工作區差異預覽」或本機 `kn rules diff` 核對差異，再執行 `kn rules apply` 同步全部受管檔案與 `rules/.kn-manifest.json`（不自動執行 Git 提交）。僅倉庫改動專案規範時不報衝突且不覆蓋；若網頁與倉庫兩邊都改了同一個專案規範檔，KN 不自動匯入並說明兩邊改動，`kn rules apply --force` 亦不會覆蓋倉庫較新的專案規範檔（請先合併後提交至整合分支，或於網頁手動從本機匯入）。
 - 規範驗收依 [授權、驗證與交付](../../../rules/common/delivery.md) 核對連結完整性、檔案落盤狀態與實際讀取行為。

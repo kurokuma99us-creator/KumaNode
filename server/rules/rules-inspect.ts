@@ -108,6 +108,8 @@ export function scanRepoProjectRules(localPath: string): RuleFile[] {
  */
 export function inspectLocalCheckout(localPath: string, merged: MergedRulesPayload): ProjectRulesInspection {
   const inspectedAt = nowIso();
+  const lastAutoImport = merged.projectSync?.lastAutoImport ?? null;
+  const lastAutoImportConflict = merged.projectSync?.lastConflict ?? null;
   const trimmed = localPath.trim();
   if (!trimmed) {
     return {
@@ -126,6 +128,8 @@ export function inspectLocalCheckout(localPath: string, merged: MergedRulesPaylo
       conflictCount: 0,
       pendingCount: 0,
       linkIssues: merged.linkIssues,
+      lastAutoImport,
+      lastAutoImportConflict,
       inspectedAt,
     };
   }
@@ -149,6 +153,8 @@ export function inspectLocalCheckout(localPath: string, merged: MergedRulesPaylo
       conflictCount: 0,
       pendingCount: 0,
       linkIssues: merged.linkIssues,
+      lastAutoImport,
+      lastAutoImportConflict,
       inspectedAt,
     };
   }
@@ -175,6 +181,8 @@ export function inspectLocalCheckout(localPath: string, merged: MergedRulesPaylo
     conflictCount: plan.conflictCount,
     pendingCount: plan.pendingCount,
     linkIssues: merged.linkIssues,
+    lastAutoImport,
+    lastAutoImportConflict,
     inspectedAt,
   };
 }

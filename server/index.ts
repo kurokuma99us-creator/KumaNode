@@ -33,6 +33,8 @@ export async function startServer(options?: {
   writeDiscovery?: boolean;
   enableDemoListeners?: boolean;
   enableBackupScheduler?: boolean;
+  enableRulesAutoImport?: boolean;
+  rulesAutoImportIntervalMs?: number;
   staticDir?: string;
   cliBundlePath?: string;
   remoteClientPath?: string;
@@ -47,6 +49,8 @@ export async function startServer(options?: {
     getPort: () => activePort,
     enableDemoListeners: options?.enableDemoListeners ?? true,
     enableBackupScheduler: options?.enableBackupScheduler ?? true,
+    enableRulesAutoImport: options?.enableRulesAutoImport ?? true,
+    rulesAutoImportIntervalMs: options?.rulesAutoImportIntervalMs,
     cliBundlePath: options?.cliBundlePath,
     remoteClientPath: options?.remoteClientPath,
   });

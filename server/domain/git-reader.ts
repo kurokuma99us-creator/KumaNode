@@ -2,10 +2,8 @@
  * @file Strictly read-only local Git reader (`--no-optional-locks`, never `fetch`, never `gc`, never writes repo).
  * Only active for projects with an existing `localPath`; never mutates `.git/index`.
  */
-import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { promisify } from 'node:util';
 import type {
   CommitDiffResponse,
   GitCommitEntry,
@@ -16,31 +14,11 @@ import { errorMessage } from '../../shared/error-message.ts';
 import { nowIso } from '../../shared/time.ts';
 import { AppError } from '../core/errors.ts';
 import type { Repositories } from '../db/index.ts';
+import { gitReadOnlySafe } from '../infra/git-readonly.ts';
 import { extractNodeShortCodes } from '../infra/git-url.ts';
-import { log } from '../infra/log.ts';
 
-const execFileAsync = promisify(execFile);
 const COMMIT_SHA_RE = /^[0-9a-f]{4,40}$/i;
 const MAX_DIFF_CHARS = 200_000;
-
-async function gitReadOnly(cwd: string, args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync('git', ['--no-optional-locks', ...args], {
-    cwd,
-    windowsHide: true,
-    maxBuffer: 16 * 1024 * 1024,
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' },
-  });
-  return stdout;
-}
-
-async function gitReadOnlySafe(cwd: string, args: string[]): Promise<string | null> {
-  try {
-    return await gitReadOnly(cwd, args);
-  } catch (error) {
-    log.debug('git-reader.safe', 'read-only git query returned non-zero', { cwd, args, error });
-    return null;
-  }
-}
 
 function buildCommitUrl(template: string, sha: string): string | undefined {
   const trimmed = template.trim();

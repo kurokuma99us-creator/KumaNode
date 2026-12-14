@@ -16,6 +16,7 @@ import { ProjectNodeService } from '../domain/project-node-service.ts';
 import { ProposalService } from '../domain/proposal-service.ts';
 import { ToolService } from '../domain/tool-service.ts';
 import { log } from '../infra/log.ts';
+import { RulesAutoImportService } from '../rules/rules-auto-import.ts';
 import { RulesService } from '../rules/rules-service.ts';
 
 /** All runtime services exposed to Express routers and server lifecycle hooks. */
@@ -31,6 +32,7 @@ export type Services = {
   demos: DemoService;
   git: GitReaderService;
   rules: RulesService;
+  rulesAutoImport: RulesAutoImportService;
   tools: ToolService;
   getPort: () => number;
   /** Absolute path of the bundled `kn` CLI served to other machines (`dist-cli/kn.mjs` by default). */
@@ -48,6 +50,8 @@ export function createServices(options: {
   getPort: () => number;
   enableDemoListeners?: boolean;
   enableBackupScheduler?: boolean;
+  enableRulesAutoImport?: boolean;
+  rulesAutoImportIntervalMs?: number;
   cliBundlePath?: string;
   remoteClientPath?: string;
 }): Services {
@@ -70,12 +74,25 @@ export function createServices(options: {
     enableListeners: options.enableDemoListeners ?? true,
     getAppPort: options.getPort,
   });
+  const git = new GitReaderService(repos);
+  const rules = new RulesService(repos);
+  const rulesAutoImport = new RulesAutoImportService({
+    repos,
+    rules,
+    audit,
+    intervalMs: options.rulesAutoImportIntervalMs,
+  });
   const nodes = new ProjectNodeService({
     repos,
     audit,
     getDemoPortStart: () => network.getConfig().demoPortStart,
     onProjectChanged: project => {
       demos.syncProjectServer(project).catch(log.degraded('services.demoSync', { projectId: project.id }));
+      if (options.enableRulesAutoImport ?? true) {
+        rulesAutoImport
+          .syncProject(project.id)
+          .catch(log.degraded('services.rulesAutoImport', { projectId: project.id }));
+      }
     },
     onProjectDeleted: projectId => {
       demos.stopProjectServer(projectId).catch(log.degraded('services.demoStop', { projectId }));
@@ -83,12 +100,13 @@ export function createServices(options: {
   });
   const proposals = new ProposalService({ repos, nodes, audit });
   const assets = new AssetService({ repos, audit });
-  const git = new GitReaderService(repos);
-  const rules = new RulesService(repos);
   const tools = new ToolService(repos);
 
   if (options.enableBackupScheduler ?? true) {
     backup.startScheduler();
+  }
+  if (options.enableRulesAutoImport ?? true) {
+    rulesAutoImport.start();
   }
 
   const buildWorkspaceSnapshot = (includeDataDirectory: boolean): WorkspaceSnapshot => ({
@@ -107,6 +125,7 @@ export function createServices(options: {
 
   const close = async () => {
     backup.stopScheduler();
+    await rulesAutoImport.stop();
     await demos.closeAll();
     await tools.closeAll();
     repos.db.close();
@@ -124,6 +143,7 @@ export function createServices(options: {
     demos,
     git,
     rules,
+    rulesAutoImport,
     tools,
     getPort: options.getPort,
     cliBundlePath: options.cliBundlePath ?? defaultCliBundlePath(),

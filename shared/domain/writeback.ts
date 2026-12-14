@@ -170,12 +170,12 @@ export type InboxItem =
       createdAt: string;
     };
 
-/** Append-only audit trail entry recording every write across web and CLI. */
+/** Append-only audit trail entry recording every write across web, CLI and automatic server jobs. */
 export type AuditLogEntry = {
   id: string;
   at: string;
   memberId: string;
-  via: 'cli' | 'web';
+  via: 'cli' | 'web' | 'auto';
   author?: string;
   action: string;
   entityType: string;

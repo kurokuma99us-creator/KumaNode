@@ -77,7 +77,8 @@ export type WorkspacePatch =
   | { version: number; kind: 'demo-delete'; projectId: string; publishId: string }
   | { version: number; kind: 'demo-port'; runtime: DemoPortRuntime }
   | { version: number; kind: 'audit'; entry: AuditLogEntry }
-  | { version: number; kind: 'backup'; backup: BackupStatus };
+  | { version: number; kind: 'backup'; backup: BackupStatus }
+  | { version: number; kind: 'rules'; projectId: string };
 
 /** Full workspace snapshot fetched on web app startup or SSE `sync`. */
 export type WorkspaceSnapshot = {

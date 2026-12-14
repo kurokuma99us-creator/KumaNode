@@ -150,6 +150,7 @@ export class NodeRepo {
     this.database.db.prepare('DELETE FROM projects WHERE id = ?').run(projectId);
     this.database.db.prepare('DELETE FROM rule_files WHERE scope = ?').run(`project:${projectId}`);
     this.database.db.prepare('DELETE FROM settings WHERE key = ?').run(`rules:seeded:project:${projectId}`);
+    this.database.db.prepare('DELETE FROM settings WHERE key = ?').run(`rules:sync:project:${projectId}`);
     this.bus.queuePatch({ kind: 'project-delete', projectId });
   }
 

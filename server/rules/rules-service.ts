@@ -20,6 +20,7 @@ import type {
 } from '../../shared/domain/rules.ts';
 import {
   COMMON_ENTRY_PATH,
+  KN_MANIFEST_PATH,
   MAX_RULES_FILES_PER_SET,
   PROJECT_ENTRY_PATH,
   WORKFLOW_SKILL_PATH,
@@ -29,6 +30,7 @@ import {
   isForbiddenCustomAgentPath,
   isSkillPath,
   normalizeLineEndings,
+  parseKnManifest,
   validateMarkdownLinks,
   validateSkillFrontmatter,
 } from '../../shared/rules-utils.ts';
@@ -36,6 +38,13 @@ import { nowIso } from '../../shared/time.ts';
 import { AppError } from '../core/errors.ts';
 import type { Repositories } from '../db/index.ts';
 import { inspectLocalCheckout, safeReadFileUnderRoot, scanRepoProjectRules } from './rules-inspect.ts';
+import {
+  loadProjectRulesSyncState,
+  recordFileSynced,
+  saveProjectRulesSyncState,
+  toPublicProjectRulesSync,
+  trackWebEditBase,
+} from './rules-sync-state.ts';
 import { buildStarterProjectReadme, loadBuiltinTemplateFiles } from './templates.ts';
 
 const commonScope = (kind: ProjectKind) => `common:${kind}`;
@@ -116,6 +125,14 @@ export class RulesService {
         if (scanned.length > 0) {
           this.repos.meta.replaceRuleFiles(scope, scanned, now);
           current = scanned;
+          const rawManifest = safeReadFileUnderRoot(project.localPath, KN_MANIFEST_PATH);
+          const manifest = rawManifest ? parseKnManifest(rawManifest) : null;
+          const manifestMap = new Map(manifest?.files.map(item => [item.path, item.sha256]) ?? []);
+          const syncState = loadProjectRulesSyncState(this.repos, projectId);
+          for (const file of scanned) {
+            recordFileSynced(syncState, file.path, manifestMap.get(file.path) ?? null, sha256Hex(file.content));
+          }
+          saveProjectRulesSyncState(this.repos, projectId, syncState);
         }
       }
       if (!current.some(f => f.path === PROJECT_ENTRY_PATH)) {
@@ -293,12 +310,35 @@ export class RulesService {
       throw new AppError(404, `專案專屬範本僅提供入口檔 ${PROJECT_ENTRY_PATH} 還原`);
     }
     this.repos.db.transaction(() => {
+      const prevFiles = this.ensureProjectSeeded(projectId);
+      const syncState = loadProjectRulesSyncState(this.repos, projectId);
+      const starterHash = sha256Hex(starter.content);
       if (path === PROJECT_ENTRY_PATH) {
+        const prevEntry = prevFiles.find(f => f.path === PROJECT_ENTRY_PATH);
+        const prevContent = prevEntry ? normalizeLineEndings(prevEntry.content) : null;
+        trackWebEditBase(
+          syncState,
+          PROJECT_ENTRY_PATH,
+          prevContent,
+          prevContent !== null ? sha256Hex(prevContent) : null,
+          starterHash,
+        );
         this.repos.meta.upsertRuleFile(scope, starter, now);
       } else {
+        for (const prev of prevFiles) {
+          const prevContent = normalizeLineEndings(prev.content);
+          const prevHash = sha256Hex(prevContent);
+          const nextHash = prev.path === PROJECT_ENTRY_PATH ? starterHash : null;
+          trackWebEditBase(syncState, prev.path, prevContent, prevHash, nextHash);
+        }
+        if (!prevFiles.some(f => f.path === PROJECT_ENTRY_PATH)) {
+          trackWebEditBase(syncState, PROJECT_ENTRY_PATH, null, null, starterHash);
+        }
         this.repos.meta.replaceRuleFiles(scope, [starter], now);
       }
+      saveProjectRulesSyncState(this.repos, projectId, syncState);
       this.repos.meta.setSetting(seededKey(scope), '1');
+      this.repos.bus.queuePatch({ kind: 'rules', projectId });
     });
     return this.getProjectView(projectId);
   }
@@ -335,12 +375,25 @@ export class RulesService {
 
     const scope = projectScope(projectId);
     const now = nowIso();
+    const rawManifest = safeReadFileUnderRoot(project.localPath, KN_MANIFEST_PATH);
+    const manifest = rawManifest ? parseKnManifest(rawManifest) : null;
+    const manifestMap = new Map(manifest?.files.map(item => [item.path, item.sha256]) ?? []);
     this.repos.db.transaction(() => {
       this.ensureProjectSeeded(projectId);
+      const syncState = loadProjectRulesSyncState(this.repos, projectId);
+      const importedSet = new Set<string>();
       for (const file of validFiles) {
         this.repos.meta.upsertRuleFile(scope, file, now);
+        recordFileSynced(syncState, file.path, manifestMap.get(file.path) ?? null, sha256Hex(file.content));
+        importedSet.add(file.path);
       }
+      if (syncState.lastConflict) {
+        const remaining = syncState.lastConflict.files.filter(f => !importedSet.has(f.path));
+        syncState.lastConflict = remaining.length > 0 ? { ...syncState.lastConflict, files: remaining } : null;
+      }
+      saveProjectRulesSyncState(this.repos, projectId, syncState);
       this.repos.meta.setSetting(seededKey(scope), '1');
+      this.repos.bus.queuePatch({ kind: 'rules', projectId });
     });
     return {
       imported: validFiles.map(f => f.path),
@@ -411,6 +464,9 @@ export class RulesService {
       resolveExternal,
     );
 
+    const syncState = loadProjectRulesSyncState(this.repos, projectId);
+    const projectSync = toPublicProjectRulesSync(syncState);
+
     return {
       projectId,
       kind,
@@ -421,6 +477,7 @@ export class RulesService {
       agentsBlock,
       skillContent,
       linkIssues,
+      projectSync,
     };
   }
 
@@ -510,6 +567,23 @@ export class RulesService {
       assertNoPathPrefixCollision(nextFiles.map(f => f.path));
 
       const now = nowIso();
+      if (scopeType === 'project' && projectId) {
+        const syncState = loadProjectRulesSyncState(this.repos, projectId);
+        const existingRow = draft.files.find(row => row.path === path);
+        const oldContent = existingRow ? normalizeLineEndings(existingRow.content) : null;
+        const oldHash = oldContent !== null ? sha256Hex(oldContent) : null;
+        if (file && file.path !== path) {
+          const newContent = normalizeLineEndings(file.content);
+          trackWebEditBase(syncState, path, oldContent, oldHash, null);
+          trackWebEditBase(syncState, file.path, null, null, sha256Hex(newContent));
+        } else if (file) {
+          const newContent = normalizeLineEndings(file.content);
+          trackWebEditBase(syncState, file.path, oldContent, oldHash, sha256Hex(newContent));
+        } else {
+          trackWebEditBase(syncState, path, oldContent, oldHash, null);
+        }
+        saveProjectRulesSyncState(this.repos, projectId, syncState);
+      }
       if (file && file.path !== path) {
         this.repos.meta.deleteRuleFile(scope, path);
       }
@@ -519,6 +593,9 @@ export class RulesService {
         this.repos.meta.deleteRuleFile(scope, path);
       }
       this.repos.meta.setSetting(seededKey(scope), '1');
+      if (scopeType === 'project' && projectId) {
+        this.repos.bus.queuePatch({ kind: 'rules', projectId });
+      }
     });
   }
 }

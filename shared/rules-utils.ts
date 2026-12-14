@@ -13,6 +13,12 @@ import type {
   RuleLinkIssue,
 } from './domain/rules.ts';
 import { CLAUDE_ENTRY_PATH, COMMON_ENTRY_PATH, KN_MANIFEST_PATH } from './domain/rules.ts';
+import {
+  buildTwoWayConflictReason,
+  classifyProjectRuleThreeWay,
+  resolveEffectiveBaseHash,
+  summarizeRuleSideChange,
+} from './rules-diff.ts';
 
 const PORTABLE_SEGMENT_RE =
   /^(?!con(?:\.|$)|prn(?:\.|$)|aux(?:\.|$)|nul(?:\.|$)|(?:com|lpt)[1-9](?:\.|$))[\p{L}\p{N}_-][\p{L}\p{N}_. -]*$/iu;
@@ -313,6 +319,7 @@ export type LocalRulesPlan = {
   changes: RuleFileChange[];
   conflictCount: number;
   pendingCount: number;
+  localAheadCount: number;
   upToDate: boolean;
 };
 
@@ -394,6 +401,13 @@ export function computeLocalRulesPlan(input: {
     after: nextClaude,
   });
 
+  const resolveProjectBaseContent = (path: string, baseHash: string | null): string | null | undefined => {
+    if (baseHash === null) return null;
+    const snap = merged.projectSync?.baseSnapshots[path];
+    if (snap && snap.baseHash === baseHash) return snap.baseContent;
+    return undefined;
+  };
+
   // 3. All other desired rule & skill files
   for (const file of merged.files) {
     if (file.path === COMMON_ENTRY_PATH) continue;
@@ -403,6 +417,132 @@ export function computeLocalRulesPlan(input: {
     const tracked = trackedMap.get(file.path);
     const beforeHash = before !== null ? sha256(before) : null;
     const afterHash = sha256(after);
+
+    if (file.owner === 'project') {
+      const trackedHash = tracked?.sha256 ?? null;
+      const syncMeta = merged.projectSync?.syncedFiles[file.path];
+      const baseHash = resolveEffectiveBaseHash(trackedHash, syncMeta);
+
+      if (before === null) {
+        if (!tracked) {
+          changes.push({
+            path: file.path,
+            owner: file.owner,
+            action: 'add',
+            conflict: false,
+            before: null,
+            after,
+          });
+          continue;
+        }
+        const relation = classifyProjectRuleThreeWay({ repoHash: null, knHash: afterHash, trackedHash, syncMeta });
+        if (relation === 'repo-only') {
+          changes.push({
+            path: file.path,
+            owner: file.owner,
+            action: 'keep-local',
+            conflict: false,
+            protectedFromForce: true,
+            reason: '本機已刪除此專案規範檔（KN 未修改）；提交至整合分支後會自動同步，apply 不會覆蓋',
+            before: null,
+            after,
+          });
+        } else if (relation === 'both-changed') {
+          const baseContent = resolveProjectBaseContent(file.path, baseHash);
+          const knChange = summarizeRuleSideChange(baseContent, after);
+          const repoChange = '刪除檔案';
+          changes.push({
+            path: file.path,
+            owner: file.owner,
+            action: 'add',
+            conflict: true,
+            protectedFromForce: true,
+            knChange,
+            repoChange,
+            reason: buildTwoWayConflictReason(knChange, repoChange),
+            before: null,
+            after,
+          });
+        } else {
+          changes.push({
+            path: file.path,
+            owner: file.owner,
+            action: 'add',
+            conflict: false,
+            before: null,
+            after,
+          });
+        }
+        continue;
+      }
+
+      if (beforeHash === afterHash) {
+        changes.push({
+          path: file.path,
+          owner: file.owner,
+          action: 'unchanged',
+          conflict: false,
+          before,
+          after,
+        });
+        continue;
+      }
+
+      // If this checkout still matches its own manifest hash, it has zero local edits (e.g. an older worktree
+      // or main after a web edit) so the server version can be applied cleanly.
+      if (trackedHash !== null && beforeHash === trackedHash) {
+        changes.push({
+          path: file.path,
+          owner: file.owner,
+          action: 'update',
+          conflict: false,
+          before,
+          after,
+        });
+        continue;
+      }
+
+      const relation = classifyProjectRuleThreeWay({ repoHash: beforeHash, knHash: afterHash, trackedHash, syncMeta });
+      if (relation === 'kn-only') {
+        changes.push({
+          path: file.path,
+          owner: file.owner,
+          action: 'update',
+          conflict: false,
+          before,
+          after,
+        });
+      } else if (relation === 'repo-only') {
+        changes.push({
+          path: file.path,
+          owner: file.owner,
+          action: 'keep-local',
+          conflict: false,
+          protectedFromForce: true,
+          reason: '倉庫專案規範較新（KN 未修改）；提交至整合分支後會自動匯入，apply 不會覆蓋',
+          before,
+          after,
+        });
+      } else {
+        const unmanagedBoth = !tracked && !syncMeta;
+        const baseContent = unmanagedBoth ? null : resolveProjectBaseContent(file.path, baseHash);
+        const knChange = summarizeRuleSideChange(baseContent, after);
+        const repoChange = summarizeRuleSideChange(baseContent, before);
+        changes.push({
+          path: file.path,
+          owner: file.owner,
+          action: unmanagedBoth ? 'adopt' : 'update',
+          conflict: true,
+          protectedFromForce: true,
+          knChange,
+          repoChange,
+          reason: buildTwoWayConflictReason(knChange, repoChange),
+          before,
+          after,
+        });
+      }
+      continue;
+    }
 
     if (before === null) {
       changes.push({
@@ -460,7 +600,55 @@ export function computeLocalRulesPlan(input: {
     const rawBefore = readText(path);
     if (rawBefore === null) continue;
     const before = normalizeLineEndings(rawBefore);
-    const locallyEdited = sha256(before) !== tracked.sha256;
+    const beforeHash = sha256(before);
+
+    if (tracked.owner === 'project') {
+      const syncMeta = merged.projectSync?.syncedFiles[path];
+      const baseHash = resolveEffectiveBaseHash(tracked.sha256, syncMeta);
+      const localUnchanged =
+        beforeHash === tracked.sha256 ||
+        (syncMeta !== undefined && syncMeta.manifestHash === tracked.sha256 && beforeHash === syncMeta.syncedHash);
+      if (localUnchanged) {
+        changes.push({
+          path,
+          owner: tracked.owner,
+          action: 'delete',
+          conflict: false,
+          before,
+          after: null,
+        });
+      } else if (baseHash === null) {
+        changes.push({
+          path,
+          owner: tracked.owner,
+          action: 'keep-local',
+          conflict: false,
+          protectedFromForce: true,
+          reason: '倉庫新增了此專案規範檔（KN 已無此檔）；提交至整合分支後會自動匯入，apply 不會覆蓋',
+          before,
+          after: null,
+        });
+      } else {
+        const baseContent = resolveProjectBaseContent(path, baseHash);
+        const knChange = '刪除檔案';
+        const repoChange = summarizeRuleSideChange(baseContent, before);
+        changes.push({
+          path,
+          owner: tracked.owner,
+          action: 'delete',
+          conflict: true,
+          protectedFromForce: true,
+          knChange,
+          repoChange,
+          reason: buildTwoWayConflictReason(knChange, repoChange),
+          before,
+          after: null,
+        });
+      }
+      continue;
+    }
+
+    const locallyEdited = beforeHash !== tracked.sha256;
     changes.push({
       path,
       owner: tracked.owner,
@@ -487,7 +675,8 @@ export function computeLocalRulesPlan(input: {
   changes.sort((a, b) => a.path.localeCompare(b.path));
 
   const conflictCount = changes.filter(c => c.conflict).length;
-  const pendingCount = changes.filter(c => c.action !== 'unchanged').length;
+  const localAheadCount = changes.filter(c => c.action === 'keep-local').length;
+  const pendingCount = changes.filter(c => c.action !== 'unchanged' && c.action !== 'keep-local').length;
   const upToDate = pendingCount === 0 && claudeHasImport && agentsBlockVersion === merged.version;
 
   let state: Exclude<LocalRulesState, 'no-local-path'>;
@@ -511,6 +700,7 @@ export function computeLocalRulesPlan(input: {
     changes,
     conflictCount,
     pendingCount,
+    localAheadCount,
     upToDate,
   };
 }

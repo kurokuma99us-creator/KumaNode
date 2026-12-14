@@ -87,6 +87,54 @@ export type ProjectRulesResponse = {
   linkIssues: RuleLinkIssue[];
 };
 
+/** Baseline metadata for one project-owned rule file recorded on auto-import or manual local import. */
+export type ProjectRuleSyncMeta = {
+  /** Hash of this file in `rules/.kn-manifest.json` when `syncedHash` was recorded (`null` if absent). */
+  manifestHash: string | null;
+  /** Hash agreed upon between the integration branch and KN (`null` if deleted on both sides). */
+  syncedHash: string | null;
+};
+
+/** Pre-edit content snapshot of a project-owned rule file modified via KN web UI since last sync. */
+export type ProjectRuleBaseSnapshot = {
+  baseHash: string | null;
+  baseContent: string | null;
+};
+
+/** Metadata of the most recent automatic import from the project's integration branch. */
+export type RulesAutoImportRecord = {
+  commit: string;
+  shortSha: string;
+  subject: string;
+  importedAt: string;
+  files: string[];
+};
+
+/** One file where both KN web UI and the repository modified a project-owned rule since the last sync baseline. */
+export type RulesConflictDetail = {
+  path: string;
+  reason: string;
+  knChange: string;
+  repoChange: string;
+};
+
+/** Conflict report recorded when automatic import encounters two-sided changes on the integration branch. */
+export type RulesAutoImportConflict = {
+  commit: string;
+  shortSha: string;
+  subject: string;
+  detectedAt: string;
+  files: RulesConflictDetail[];
+};
+
+/** Three-way sync state for project-owned rule files exposed to `kn` CLI and the web UI. */
+export type ProjectRulesSyncInfo = {
+  syncedFiles: Record<string, ProjectRuleSyncMeta>;
+  baseSnapshots: Record<string, ProjectRuleBaseSnapshot>;
+  lastAutoImport: RulesAutoImportRecord | null;
+  lastConflict: RulesAutoImportConflict | null;
+};
+
 /** Merged rule payload returned to the web preview and `kn rules status` / `diff` / `apply`. */
 export type MergedRulesPayload = {
   projectId: string;
@@ -100,6 +148,8 @@ export type MergedRulesPayload = {
   /** Convenience projection of `.agents/skills/kumanode-workflow/SKILL.md`. */
   skillContent: string;
   linkIssues: RuleLinkIssue[];
+  /** Optional three-way sync baselines and latest auto-import metadata for project-owned rules. */
+  projectSync?: ProjectRulesSyncInfo;
 };
 
 /** Manifest file written locally into `rules/.kn-manifest.json` by `kn rules apply`. */
@@ -126,7 +176,7 @@ export const localRulesStateNames: Record<LocalRulesState, string> = {
 };
 
 /** Per-file action computed between a local checkout and the server's merged rule payload. */
-export type RuleChangeAction = 'add' | 'update' | 'delete' | 'adopt' | 'unchanged';
+export type RuleChangeAction = 'add' | 'update' | 'delete' | 'adopt' | 'keep-local' | 'unchanged';
 
 /** Chinese UI labels for rule file change actions. */
 export const ruleChangeActionNames: Record<RuleChangeAction, string> = {
@@ -134,6 +184,7 @@ export const ruleChangeActionNames: Record<RuleChangeAction, string> = {
   update: '更新',
   delete: '刪除',
   adopt: '納管',
+  'keep-local': '保留本機',
   unchanged: '未變更',
 };
 
@@ -143,7 +194,13 @@ export type RuleFileChange = {
   owner: RuleFileOwner | 'meta';
   action: RuleChangeAction;
   conflict: boolean;
+  /** When true, even `kn rules apply --force` refuses to overwrite this local project-owned rule file. */
+  protectedFromForce?: boolean;
   reason?: string;
+  /** Concise description of what changed on KN web UI (present for three-way project rule conflicts). */
+  knChange?: string;
+  /** Concise description of what changed in the repository (present for three-way project rule conflicts). */
+  repoChange?: string;
   before: string | null;
   after: string | null;
 };
@@ -165,5 +222,7 @@ export type ProjectRulesInspection = {
   conflictCount: number;
   pendingCount: number;
   linkIssues: RuleLinkIssue[];
+  lastAutoImport: RulesAutoImportRecord | null;
+  lastAutoImportConflict: RulesAutoImportConflict | null;
   inspectedAt: string;
 };

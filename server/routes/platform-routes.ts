@@ -165,9 +165,11 @@ export function createPlatformRouter(services: Services): Router {
     res.json(view);
   });
 
-  router.get('/api/projects/:id/rules', (req, res) => {
+  router.get('/api/projects/:id/rules', async (req, res) => {
     authenticate(req, services);
-    res.json(services.rules.getProjectView(requireParam(req, 'id')));
+    const projectId = requireParam(req, 'id');
+    await services.rulesAutoImport.syncProject(projectId);
+    res.json(services.rules.getProjectView(projectId));
   });
 
   router.patch('/api/projects/:id/rules', (req, res) => {
@@ -218,14 +220,18 @@ export function createPlatformRouter(services: Services): Router {
     res.json({ imported: result.imported, ...result.view });
   });
 
-  router.get('/api/projects/:id/rules/merged', (req, res) => {
+  router.get('/api/projects/:id/rules/merged', async (req, res) => {
     authenticate(req, services);
-    res.json(services.rules.getMergedForProject(requireParam(req, 'id')));
+    const projectId = requireParam(req, 'id');
+    await services.rulesAutoImport.syncProject(projectId);
+    res.json(services.rules.getMergedForProject(projectId));
   });
 
-  router.get('/api/projects/:id/rules/inspect', (req, res) => {
+  router.get('/api/projects/:id/rules/inspect', async (req, res) => {
     authenticate(req, services);
-    res.json(services.rules.inspectProjectCheckout(requireParam(req, 'id')));
+    const projectId = requireParam(req, 'id');
+    await services.rulesAutoImport.syncProject(projectId);
+    res.json(services.rules.inspectProjectCheckout(projectId));
   });
 
   /** System settings, network policy and backups (owner-only mutations). */

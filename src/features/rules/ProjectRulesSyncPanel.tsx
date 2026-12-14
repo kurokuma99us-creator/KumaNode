@@ -4,7 +4,16 @@
  * via `kn rules apply`.
  */
 import { createTwoFilesPatch } from 'diff';
-import { AlertTriangle, CheckCircle2, Download, Eye, FolderGit2, RefreshCw, Terminal } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Eye,
+  FolderGit2,
+  GitCommitHorizontal,
+  RefreshCw,
+  Terminal,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { Project, ProjectKind } from '../../../shared/domain/node.ts';
 import { projectKindNames, projectKinds } from '../../../shared/domain/node.ts';
@@ -138,8 +147,12 @@ export function ProjectRulesSyncPanel({
     }
   };
 
-  const pendingChanges = inspection?.changes.filter(c => c.action !== 'unchanged') ?? [];
-  const unchangedCount = inspection ? inspection.changes.length - pendingChanges.length : 0;
+  const pendingChanges = inspection?.changes.filter(c => c.action !== 'unchanged' && c.action !== 'keep-local') ?? [];
+  const localAheadChanges = inspection?.changes.filter(c => c.action === 'keep-local') ?? [];
+  const hasProtectedConflict = pendingChanges.some(c => c.conflict && c.protectedFromForce);
+  const unchangedCount = inspection ? inspection.changes.length - pendingChanges.length - localAheadChanges.length : 0;
+  const lastAutoImport = inspection?.lastAutoImport ?? merged?.projectSync?.lastAutoImport ?? null;
+  const lastAutoImportConflict = inspection?.lastAutoImportConflict ?? merged?.projectSync?.lastConflict ?? null;
 
   return (
     <div className="panel stack">
@@ -167,9 +180,9 @@ export function ProjectRulesSyncPanel({
               className="btn btn-sm"
               disabled={busy || project.lifecycle !== 'active'}
               onClick={() => void handleImportLocal()}
-              title="唯讀掃描本機倉庫的 rules/project/ 並匯入 KumaNode 資料庫（不寫入倉庫）"
+              title="立即唯讀掃描本機工作樹的 rules/project/ 覆蓋匯入 KumaNode 資料庫（平常整合分支提交會自動匯入；僅於解決雙邊衝突或需手動匯入時使用）"
             >
-              <Download size={13} /> 從本機匯入專案規範
+              <Download size={13} /> 手動從本機匯入
             </button>
           ) : null}
           <button type="button" className="btn btn-sm" onClick={() => setShowMergedFiles(prev => !prev)}>
@@ -213,22 +226,81 @@ export function ProjectRulesSyncPanel({
         </div>
 
         <div className="row" style={{ gap: 6 }}>
-          <CopyButton
-            text={inspection && inspection.conflictCount > 0 ? 'kn rules apply --force' : 'kn rules apply'}
-            label={inspection && inspection.conflictCount > 0 ? '複製覆蓋指令 (--force)' : '複製 kn rules apply'}
-            variant="primary"
-          />
-          <CopyButton text="kn rules diff" label="複製 kn rules diff" />
+          {hasProtectedConflict ? (
+            <CopyButton text="kn rules diff" label="複製 kn rules diff" variant="primary" />
+          ) : (
+            <CopyButton
+              text={inspection && inspection.conflictCount > 0 ? 'kn rules apply --force' : 'kn rules apply'}
+              label={inspection && inspection.conflictCount > 0 ? '複製覆蓋指令 (--force)' : '複製 kn rules apply'}
+              variant="primary"
+            />
+          )}
+          {!hasProtectedConflict ? <CopyButton text="kn rules diff" label="複製 kn rules diff" /> : null}
           <CopyButton text="kn rules apply --dry-run" label="複製 --dry-run" />
         </div>
       </div>
 
       <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
-        KumaNode 伺服器僅保存規範與進行唯讀比對，<strong>絕不會直接寫入或自動提交任何專案倉庫</strong>；請在工作區執行{' '}
-        <code className="mono">kn rules apply</code> 同步 <code className="mono">AGENTS.md</code> 受控區塊、
-        <code className="mono">CLAUDE.md</code>、<code className="mono">rules/</code> 與{' '}
-        <code className="mono">.agents/skills/</code>。
+        在整合分支（<code className="mono">{project.integrationBranch}</code>）提交{' '}
+        <code className="mono">rules/project/</code> 或專案技能後，KN
+        會自動唯讀匯入已提交的內容（不讀未提交的工作樹，任務分支與 worktree 提交不觸發，也
+        <strong>絕不會寫入或提交任何專案倉庫</strong>）。通用規範或網頁端修訂仍由本機執行{' '}
+        <code className="mono">kn rules apply</code> 同步；若網頁與倉庫兩邊都改了同一個專案規範檔，
+        <code className="mono">--force</code> 也不會覆蓋倉庫的新內容。
       </p>
+
+      {lastAutoImport ? (
+        <div className="row-between card" style={{ padding: '8px 12px', fontSize: 12.5 }}>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <span className="badge done">
+              <GitCommitHorizontal size={12} /> 最近一次自動匯入
+            </span>
+            <code className="mono" title={lastAutoImport.commit}>
+              {lastAutoImport.shortSha}
+            </code>
+            <span>{lastAutoImport.subject || '（無提交訊息）'}</span>
+            <span className="muted">
+              （{lastAutoImport.files.length} 檔：{lastAutoImport.files.join('、')}）
+            </span>
+          </div>
+          <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+            {new Date(lastAutoImport.importedAt).toLocaleString()}
+          </span>
+        </div>
+      ) : inspection?.localPathExists ? (
+        <div className="row card muted" style={{ padding: '7px 12px', fontSize: 12, gap: 6 }}>
+          <GitCommitHorizontal size={13} />
+          <span>
+            已啟用自動匯入：偵測到 <code className="mono">{project.integrationBranch}</code>{' '}
+            提交專案規範時會自動匯入（尚無自動匯入紀錄）。
+          </span>
+        </div>
+      ) : null}
+
+      {lastAutoImportConflict ? (
+        <div className="rules-alert danger stack" style={{ gap: 6 }}>
+          <div className="row" style={{ gap: 6 }}>
+            <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+            <strong>
+              自動匯入已暫停：{project.integrationBranch} 提交{' '}
+              <code className="mono">{lastAutoImportConflict.shortSha}</code> 與 KN 網頁版本兩邊皆有改動
+            </strong>
+          </div>
+          <div className="stack" style={{ gap: 4, fontSize: 12 }}>
+            {lastAutoImportConflict.files.map(item => (
+              <div key={item.path}>
+                <code className="mono">{item.path}</code> — KN 網頁：{item.knChange}；倉庫：{item.repoChange}
+              </div>
+            ))}
+          </div>
+          <span style={{ fontSize: 12 }}>
+            請執行 <code className="mono">kn rules diff</code> 比對並手動合併後提交至{' '}
+            <code className="mono">{project.integrationBranch}</code>
+            （將自動匯入），或點上方「手動從本機匯入」以倉庫版本為準覆蓋 KN；
+            <code className="mono">kn rules apply --force</code> 不會覆蓋倉庫較新的專案規範檔。
+          </span>
+        </div>
+      ) : null}
 
       {inspection?.hasLegacyKpDir ? (
         <div className="rules-alert row" style={{ gap: 8 }}>
@@ -260,16 +332,20 @@ export function ProjectRulesSyncPanel({
               ) : null}
             </span>
             <span className="muted" style={{ fontSize: 12 }}>
-              待變更 {pendingChanges.length} 檔 · 衝突 {inspection.conflictCount} 檔 · 未變更 {unchangedCount} 檔
+              待變更 {pendingChanges.length} 檔 · 衝突 {inspection.conflictCount} 檔
+              {localAheadChanges.length > 0 ? ` · 本機較新 ${localAheadChanges.length} 檔` : ''} · 未變更{' '}
+              {unchangedCount} 檔
             </span>
           </div>
 
-          {pendingChanges.length === 0 ? (
+          {pendingChanges.length === 0 && localAheadChanges.length === 0 ? (
             <div className="rules-alert success row" style={{ gap: 8 }}>
               <CheckCircle2 size={15} />
               <span>本機工作區所有規範檔案與伺服器最新合併版本（v {inspection.serverVersion}）完全一致。</span>
             </div>
-          ) : (
+          ) : null}
+
+          {pendingChanges.length > 0 ? (
             <div className="stack" style={{ gap: 6 }}>
               {pendingChanges.map(change => (
                 <details key={change.path} className="rules-diff-details">
@@ -295,15 +371,52 @@ export function ProjectRulesSyncPanel({
                     ) : null}
                     {change.conflict ? (
                       <span className="badge blocked" style={{ marginLeft: 'auto' }}>
-                        衝突：{change.reason ?? '需加 --force 覆蓋'}
+                        {change.protectedFromForce
+                          ? '雙邊衝突（--force 不會覆蓋）'
+                          : `衝突：${change.reason ?? '需加 --force 覆蓋'}`}
                       </span>
                     ) : null}
+                  </summary>
+                  {change.conflict && (change.knChange || change.repoChange) ? (
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        borderTop: '1px solid var(--border)',
+                        fontSize: 12,
+                        background: 'var(--well)',
+                      }}
+                    >
+                      {change.knChange ? <div>KN 網頁：{change.knChange}</div> : null}
+                      {change.repoChange ? <div>倉庫：{change.repoChange}</div> : null}
+                    </div>
+                  ) : null}
+                  <DiffViewer change={change} />
+                </details>
+              ))}
+            </div>
+          ) : null}
+
+          {localAheadChanges.length > 0 ? (
+            <div className="stack" style={{ gap: 6 }}>
+              <span className="muted" style={{ fontSize: 12 }}>
+                本機較新的專案規範（不視為衝突，執行 <code className="mono">kn rules apply</code> 不會覆蓋；提交至{' '}
+                <code className="mono">{project.integrationBranch}</code> 後會自動匯入）：
+              </span>
+              {localAheadChanges.map(change => (
+                <details key={change.path} className="rules-diff-details">
+                  <summary>
+                    <span className="badge done">{ruleChangeActionNames[change.action]}</span>
+                    <code className="mono">{change.path}</code>
+                    <span className="rules-owner-chip project">專案</span>
+                    <span className="muted" style={{ marginLeft: 'auto', fontSize: 12 }}>
+                      待提交至 {project.integrationBranch} 後自動匯入
+                    </span>
                   </summary>
                   <DiffViewer change={change} />
                 </details>
               ))}
             </div>
-          )}
+          ) : null}
         </div>
       ) : null}
 

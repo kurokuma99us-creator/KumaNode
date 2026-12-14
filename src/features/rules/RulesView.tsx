@@ -18,7 +18,7 @@ type GlobalRulesArea = ProjectKind | 'project';
 type ProjectRulesTab = 'project' | 'template' | 'sync';
 
 export function RulesView({ projectId }: { projectId?: string }) {
-  const { workspace, notify } = useWorkspace();
+  const { workspace, rulesVersions, notify } = useWorkspace();
   const [templates, setTemplates] = useState<RuleTemplateSummary[]>([]);
   const [globalArea, setGlobalArea] = useState<GlobalRulesArea>('h5-game');
   const [projectTab, setProjectTab] = useState<ProjectRulesTab>('project');
@@ -91,6 +91,7 @@ export function RulesView({ projectId }: { projectId?: string }) {
     }
     const { project, title } = entry;
     const isArchived = project.lifecycle !== 'active';
+    const sseRulesVersion = rulesVersions[project.id] ?? 0;
 
     return (
       <div className="rules-workspace">
@@ -133,6 +134,7 @@ export function RulesView({ projectId }: { projectId?: string }) {
             target={{ scope: 'project', projectId: project.id }}
             title={`${title} · 專案專屬規範`}
             readOnly={isArchived}
+            externalVersion={sseRulesVersion}
             onMutated={bumpGeneration}
           />
         ) : projectTab === 'template' ? (
@@ -147,7 +149,7 @@ export function RulesView({ projectId }: { projectId?: string }) {
         <ProjectRulesSyncPanel
           project={project}
           projectTitle={title}
-          generation={generation}
+          generation={generation + sseRulesVersion}
           onImported={handleExternalProjectChange}
         />
       </div>
@@ -159,6 +161,7 @@ export function RulesView({ projectId }: { projectId?: string }) {
   const targetProject = targetEntry?.project;
   const targetTitle = targetEntry?.title ?? '';
   const targetArchived = Boolean(targetProject && targetProject.lifecycle !== 'active');
+  const targetSseRulesVersion = targetProject ? (rulesVersions[targetProject.id] ?? 0) : 0;
 
   const editorTarget: RuleEditorTarget | null =
     globalArea === 'project'
@@ -254,6 +257,7 @@ export function RulesView({ projectId }: { projectId?: string }) {
           target={editorTarget}
           title={editorTitle}
           readOnly={editorTarget.scope === 'project' && targetArchived}
+          externalVersion={editorTarget.scope === 'project' ? targetSseRulesVersion : 0}
           onMutated={bumpGeneration}
         />
       ) : (
@@ -266,7 +270,7 @@ export function RulesView({ projectId }: { projectId?: string }) {
         <ProjectRulesSyncPanel
           project={targetProject}
           projectTitle={targetTitle}
-          generation={generation}
+          generation={generation + targetSseRulesVersion}
           onImported={handleExternalProjectChange}
         />
       ) : null}

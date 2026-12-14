@@ -17,9 +17,9 @@ description: 維護或評審 KumaNode 的 AGENTS.md、rules/common/、rules/proj
 
 - 規範間一律使用相對路徑（例如 `rules/common/delivery.md` 或 `../../../rules/common/delivery.md#驗證與證據`），不可使用絕對路徑或 Windows 反斜線 `\`。
 - 修改標題時同步檢查所有引用該標題錨點（`#...`）的連結，並在 KumaNode 網頁「專案規範」確認連結檢查為 0 錯誤。
-- KumaNode 採伺服器端統一管理規則、本機透過 CLI 套用：
-  1. 在 KumaNode 網頁「專案規範」編輯通用範本或專案專屬規範並儲存。
-  2. 透過網頁唯讀「工作區差異預覽」或本機執行 `kn rules diff` 檢視實際變更與衝突。
-  3. 於本機工作區執行 `kn rules apply` 同步全部規範檔案與 `rules/.kn-manifest.json`（若本機有手動編輯衝突，先核對差異再視需要使用 `--force` 或在網頁匯入本機 `rules/project/`）。
+- 同步流程區分「專案規範」與「通用規範」：
+  1. **專案專屬規範（`rules/project/` 與 manifest 中 `owner: project` 的技能）**：於主整合分支（如 `main`）提交後，KumaNode 伺服器會自動唯讀匯入已提交的內容（未提交的工作樹與任務分支不觸發，亦不寫入倉庫），不須手動呼叫匯入。
+  2. **通用規範（`rules/common/`、通用技能）與網頁端修訂**：在 KumaNode 網頁「專案規範」編輯並儲存後，透過網頁唯讀「工作區差異預覽」或本機執行 `kn rules diff` 檢視實際變更，再執行 `kn rules apply` 同步至本檢出與 `rules/.kn-manifest.json`。
+  3. **三方比對與衝突保護**：僅倉庫較新時不報衝突且 `apply` 不會覆蓋；若網頁與倉庫兩邊都改了同一個專案規範檔，KN 不自動匯入並說明兩邊改動，`kn rules apply --force` 亦不會覆蓋倉庫的新內容（請先合併後提交至整合分支，或在網頁選擇「手動從本機匯入」）。
   4. `kn rules apply` 不會自動提交 Git；請依平常開發流程檢視 `git diff` 後自行決定是否提交。
 - 規範改動驗收依 [授權、驗證與交付](../../../rules/common/delivery.md) 核對連結完整性、`kn rules status` 狀態與實際讀取行為。

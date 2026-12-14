@@ -14,6 +14,7 @@ type ToastItem = { id: number; message: string; tone: 'info' | 'success' | 'erro
 type WorkspaceContextValue = {
   auth: AuthSessionSnapshot | null;
   workspace: WorkspaceSnapshot | null;
+  rulesVersions: Record<string, number>;
   loading: boolean;
   connected: boolean;
   reloadWorkspace: () => Promise<void>;
@@ -115,6 +116,8 @@ function applyPatch(prev: WorkspaceSnapshot, patch: WorkspacePatch): WorkspaceSn
       return { ...prev, version: patch.version, backup: patch.backup };
     case 'audit':
       return { ...prev, version: patch.version };
+    case 'rules':
+      return { ...prev, version: patch.version };
   }
 }
 
@@ -122,6 +125,7 @@ function applyPatch(prev: WorkspaceSnapshot, patch: WorkspacePatch): WorkspaceSn
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<AuthSessionSnapshot | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
+  const [rulesVersions, setRulesVersions] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -208,6 +212,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             void reloadWorkspace();
             return;
           }
+          if (parsed.kind === 'rules') {
+            setRulesVersions(prev => ({ ...prev, [parsed.projectId]: (prev[parsed.projectId] ?? 0) + 1 }));
+          }
           setWorkspace(prev => (prev ? applyPatch(prev, parsed) : prev));
         } catch {
           // Ignore malformed SSE frames
@@ -236,7 +243,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [auth?.authenticated, reloadWorkspace]);
 
   return (
-    <WorkspaceContext.Provider value={{ auth, workspace, loading, connected, reloadWorkspace, notify, redeemPairing }}>
+    <WorkspaceContext.Provider
+      value={{ auth, workspace, rulesVersions, loading, connected, reloadWorkspace, notify, redeemPairing }}
+    >
       {children}
       <div className="toast-stack">
         {toasts.map(item => (

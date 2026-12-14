@@ -99,7 +99,7 @@ function mapAudit(row: RawRow): AuditLogEntry {
     id: String(row.id),
     at: String(row.at),
     memberId: String(row.member_id),
-    via: row.via === 'cli' ? 'cli' : 'web',
+    via: row.via === 'cli' ? 'cli' : row.via === 'auto' ? 'auto' : 'web',
     ...(row.author ? { author: String(row.author) } : {}),
     action: String(row.action),
     entityType: String(row.entity_type),

@@ -42,7 +42,9 @@ export function AuditView({ projectId }: { projectId: string }) {
           {entries.map(entry => (
             <div key={entry.id} className="row-between card" style={{ padding: '7px 11px', fontSize: 13 }}>
               <div className="row">
-                <span className={`badge ${entry.via === 'cli' ? 'doing' : ''}`}>{entry.via.toUpperCase()}</span>
+                <span className={`badge ${entry.via === 'cli' ? 'doing' : entry.via === 'auto' ? 'done' : ''}`}>
+                  {entry.via === 'auto' ? '自動' : entry.via.toUpperCase()}
+                </span>
                 <span className="mono muted" style={{ fontSize: 12 }}>
                   {entry.action}
                 </span>

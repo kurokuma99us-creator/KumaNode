@@ -106,8 +106,22 @@ function summarizeChange(change: RuleFileChange) {
     owner: change.owner,
     action: change.action,
     conflict: change.conflict,
+    ...(change.protectedFromForce ? { protectedFromForce: true } : {}),
     ...(change.reason ? { reason: change.reason } : {}),
+    ...(change.knChange ? { knChange: change.knChange } : {}),
+    ...(change.repoChange ? { repoChange: change.repoChange } : {}),
   };
+}
+
+function formatConflictBullet(c: RuleFileChange): string {
+  const head = `  - ${c.path}（${c.reason ?? '本機與伺服器規範衝突'}）`;
+  if (c.knChange || c.repoChange) {
+    const parts = [head];
+    if (c.knChange) parts.push(`    KN 網頁：${c.knChange}`);
+    if (c.repoChange) parts.push(`    本機倉庫：${c.repoChange}`);
+    return parts.join('\n');
+  }
+  return head;
 }
 
 /** Handles `kn rules status`, `kn rules diff`, and `kn rules apply`. */
@@ -124,7 +138,12 @@ export async function runRulesCommand(
 
   if (sub === 'status') {
     const check = inspectLocalRules(checkoutRoot, merged);
-    const pending = check.changes.filter(c => c.action !== 'unchanged');
+    const pending = check.changes.filter(c => c.action !== 'unchanged' && c.action !== 'keep-local');
+    const localAhead = check.changes.filter(c => c.action === 'keep-local');
+    const protectedConflicts = pending.filter(c => c.conflict && c.protectedFromForce);
+    const lastAutoImport = merged.projectSync?.lastAutoImport ?? null;
+    const lastAutoImportConflict = merged.projectSync?.lastConflict ?? null;
+
     if (jsonMode) {
       process.stdout.write(
         `${JSON.stringify(
@@ -139,8 +158,12 @@ export async function runRulesCommand(
             upToDate: check.upToDate,
             pendingCount: check.pendingCount,
             conflictCount: check.conflictCount,
+            localAheadCount: check.localAheadCount,
+            lastAutoImport,
+            lastAutoImportConflict,
             linkIssues: merged.linkIssues,
             changes: pending.map(summarizeChange),
+            localAhead: localAhead.map(summarizeChange),
           },
           null,
           2,
@@ -159,18 +182,40 @@ export async function runRulesCommand(
       `- CLAUDE.md 引用 @AGENTS.md：${check.claudeHasImport ? '是' : '否'}`,
       `- 同步狀態：${localRulesStateNames[check.state]}${check.pendingCount > 0 ? `（待變更 ${check.pendingCount} 檔，衝突 ${check.conflictCount} 檔）` : ''}`,
     ];
+    if (lastAutoImport) {
+      lines.push(
+        `- 最近自動匯入：${lastAutoImport.shortSha}（${new Date(lastAutoImport.importedAt).toLocaleString()}，${lastAutoImport.files.length} 檔：${lastAutoImport.files.join('、')}）`,
+      );
+    }
     if (pending.length > 0) {
       lines.push('', '## 待變更檔案');
       for (const item of pending) {
         const flag = item.conflict ? ` [衝突：${item.reason ?? '需確認'}]` : '';
         lines.push(`- [${ruleChangeActionNames[item.action]}] ${item.path}${flag}`);
+        if (item.conflict && (item.knChange || item.repoChange)) {
+          if (item.knChange) lines.push(`  - KN 網頁：${item.knChange}`);
+          if (item.repoChange) lines.push(`  - 本機倉庫：${item.repoChange}`);
+        }
       }
-      lines.push(
-        '',
-        check.conflictCount > 0
-          ? '提示：執行 `kn rules diff` 檢視差異；確認以伺服器版本覆蓋衝突請執行 `kn rules apply --force`。'
-          : '提示：執行 `kn rules apply` 即可更新本檢出規範檔案（不會自動執行 Git 提交）。',
-      );
+      if (protectedConflicts.length > 0) {
+        lines.push(
+          '',
+          '提示：包含專案規範雙邊衝突，`kn rules apply --force` 亦不會覆蓋倉庫較新的專案規範；請先執行 `kn rules diff` 檢視差異，合併後提交至整合分支（會自動匯入 KN），或在 KN 網頁規範頁使用「從本機匯入專案規範」。',
+        );
+      } else if (check.conflictCount > 0) {
+        lines.push(
+          '',
+          '提示：執行 `kn rules diff` 檢視差異；確認以伺服器版本覆蓋通用規範衝突請執行 `kn rules apply --force`。',
+        );
+      } else {
+        lines.push('', '提示：執行 `kn rules apply` 即可更新本檢出規範檔案（不會自動執行 Git 提交）。');
+      }
+    }
+    if (localAhead.length > 0) {
+      lines.push('', '## 本機較新的專案規範（不視為衝突，apply 不會覆蓋）');
+      for (const item of localAhead) {
+        lines.push(`- [${ruleChangeActionNames[item.action]}] ${item.path}（${item.reason ?? '倉庫版本較新'}）`);
+      }
     }
     if (merged.linkIssues.length > 0) {
       lines.push('', `## 規範連結警告（${merged.linkIssues.length} 筆）`);
@@ -184,7 +229,8 @@ export async function runRulesCommand(
 
   if (sub === 'diff') {
     const check = inspectLocalRules(checkoutRoot, merged);
-    const pending = check.changes.filter(c => c.action !== 'unchanged');
+    const pending = check.changes.filter(c => c.action !== 'unchanged' && c.action !== 'keep-local');
+    const localAhead = check.changes.filter(c => c.action === 'keep-local');
     if (jsonMode) {
       process.stdout.write(
         `${JSON.stringify(
@@ -194,7 +240,9 @@ export async function runRulesCommand(
             checkoutRoot,
             state: check.state,
             conflictCount: check.conflictCount,
+            localAheadCount: check.localAheadCount,
             changes: pending,
+            localAhead,
           },
           null,
           2,
@@ -202,7 +250,7 @@ export async function runRulesCommand(
       );
       return;
     }
-    if (pending.length === 0) {
+    if (pending.length === 0 && localAhead.length === 0) {
       process.stdout.write(`本檢出規範已是最新（${merged.version}），無差異。\n`);
       return;
     }
@@ -210,9 +258,17 @@ export async function runRulesCommand(
       `# 專案規範差異預覽 (${project.id} · ${projectKindNames[merged.kind]} · v ${merged.version})`,
       '',
     ];
-    for (const change of pending) {
-      const conflictTag = change.conflict ? ` · 衝突：${change.reason ?? '需確認'}` : '';
+    for (const change of [...pending, ...localAhead]) {
+      const conflictTag = change.conflict
+        ? ` · 衝突：${change.reason ?? '需確認'}`
+        : change.action === 'keep-local'
+          ? ' · 保留本機（不覆蓋）'
+          : '';
       blocks.push(`## [${ruleChangeActionNames[change.action]}] ${change.path}${conflictTag}`);
+      if (change.conflict && (change.knChange || change.repoChange)) {
+        if (change.knChange) blocks.push(`- KN 網頁：${change.knChange}`);
+        if (change.repoChange) blocks.push(`- 本機倉庫：${change.repoChange}`);
+      }
       const patch = createTwoFilesPatch(
         change.before === null ? '/dev/null' : `a/${change.path}`,
         change.after === null ? '/dev/null' : `b/${change.path}`,
@@ -238,8 +294,19 @@ export async function runRulesCommand(
 
     const check = inspectLocalRules(checkoutRoot, merged);
     const conflicts = check.changes.filter(c => c.conflict);
+    const protectedConflicts = conflicts.filter(c => c.protectedFromForce);
+    const localAhead = check.changes.filter(c => c.action === 'keep-local');
+
+    if (protectedConflicts.length > 0 && !dryRun) {
+      const details = protectedConflicts.map(formatConflictBullet).join('\n');
+      throw new CliError(
+        EXIT_ERROR,
+        `偵測到 ${protectedConflicts.length} 個專案規範雙邊衝突，為避免覆蓋倉庫較新的專案規範，即使加上 --force 亦不會覆蓋以下檔案：\n${details}\n請先執行 kn rules diff 檢視差異、手動合併後提交至整合分支（會自動匯入 KN），或在 KN 網頁規範頁執行「從本機匯入專案規範」。`,
+      );
+    }
+
     if (conflicts.length > 0 && !force && !dryRun) {
-      const details = conflicts.map(c => `  - ${c.path}（${c.reason ?? '本機與伺服器規範衝突'}）`).join('\n');
+      const details = conflicts.map(formatConflictBullet).join('\n');
       throw new CliError(
         EXIT_ERROR,
         `偵測到 ${conflicts.length} 個本機規範衝突，已中止寫入以避免覆蓋本機編輯：\n${details}\n請先執行 kn rules diff 檢視差異；確認以伺服器規範覆蓋請加 --force。`,
@@ -248,7 +315,7 @@ export async function runRulesCommand(
 
     if (!dryRun) {
       for (const change of check.changes) {
-        if (change.action === 'unchanged') continue;
+        if (change.action === 'unchanged' || change.action === 'keep-local') continue;
         const abs = assertSafeTargetPath(checkoutRoot, change.path);
         if (change.action === 'delete' || change.after === null) {
           if (existsSync(abs)) {
@@ -271,6 +338,7 @@ export async function runRulesCommand(
             dryRun,
             checkoutRoot,
             conflictCount: conflicts.length,
+            localAheadCount: localAhead.length,
             changes: check.changes.map(summarizeChange),
           },
           null,
@@ -280,20 +348,32 @@ export async function runRulesCommand(
       return;
     }
 
-    const changedList = check.changes.filter(c => c.action !== 'unchanged');
+    const changedList = check.changes.filter(c => c.action !== 'unchanged' && c.action !== 'keep-local');
     const header = dryRun ? '# 專案規範套用預覽 (--dry-run)' : '# 專案規範已套用至工作區';
     const lines = [
       header,
       `- 規範範本：${projectKindNames[merged.kind]} (${merged.kind})`,
       `- 規則版本：${merged.version}`,
       `- 目標目錄：${checkoutRoot}`,
-      `- 變更摘要：共 ${check.changes.length} 檔（本次變更 ${changedList.length} 檔，未變更 ${check.changes.length - changedList.length} 檔）`,
+      `- 變更摘要：共 ${check.changes.length} 檔（本次變更 ${changedList.length} 檔，保留本機 ${localAhead.length} 檔，未變更 ${check.changes.length - changedList.length - localAhead.length} 檔）`,
     ];
     for (const c of changedList) {
-      const flag = c.conflict ? ` [衝突${force ? '·已覆蓋' : ''}]` : '';
+      const flag = c.conflict
+        ? c.protectedFromForce
+          ? ' [雙邊衝突·--force 亦不覆蓋]'
+          : ` [衝突${force ? '·已覆蓋' : ''}]`
+        : '';
       lines.push(`- [${c.action}] ${c.path}${flag}`);
     }
-    if (dryRun && conflicts.length > 0 && !force) {
+    for (const c of localAhead) {
+      lines.push(`- [keep-local] ${c.path}（倉庫較新，已保留未覆蓋）`);
+    }
+    if (dryRun && protectedConflicts.length > 0) {
+      lines.push(
+        '',
+        `注意：以上包含 ${protectedConflicts.length} 個專案規範雙邊衝突，即使加上 --force 亦不會覆蓋，請先合併後提交至整合分支或於網頁匯入。`,
+      );
+    } else if (dryRun && conflicts.length > 0 && !force) {
       lines.push(
         '',
         `注意：以上包含 ${conflicts.length} 個衝突檔案，實際套用時需先執行 kn rules diff 確認並加 --force。`,

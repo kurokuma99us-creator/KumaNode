@@ -47,11 +47,13 @@ export function RuleFileEditor({
   target,
   title,
   readOnly = false,
+  externalVersion = 0,
   onMutated,
 }: {
   target: RuleEditorTarget;
   title: string;
   readOnly?: boolean;
+  externalVersion?: number;
   onMutated?: () => void;
 }) {
   const { notify } = useWorkspace();
@@ -69,6 +71,8 @@ export function RuleFileEditor({
 
   const originalPathRef = useRef(originalPath);
   originalPathRef.current = originalPath;
+  const isDirtyRef = useRef(false);
+  const lastExternalVersionRef = useRef(externalVersion);
 
   const fixedEntry = target.scope === 'common' ? COMMON_ENTRY_PATH : PROJECT_ENTRY_PATH;
   const targetKind = target.scope === 'common' ? target.kind : undefined;
@@ -138,6 +142,15 @@ export function RuleFileEditor({
   const isDirty = Boolean(
     editingFile && (!savedFile || savedFile.path !== editingFile.path || savedFile.content !== editingFile.content),
   );
+  isDirtyRef.current = isDirty;
+
+  useEffect(() => {
+    if (externalVersion === lastExternalVersionRef.current) return;
+    lastExternalVersionRef.current = externalVersion;
+    if (!isDirtyRef.current) {
+      void load(originalPathRef.current);
+    }
+  }, [externalVersion, load]);
   const isNewFile = Boolean(editingFile && !originalPath);
   const isFixedSelected = originalPath === fixedEntry;
   const canResetSingleFile = Boolean(

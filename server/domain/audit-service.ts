@@ -41,6 +41,30 @@ export class AuditService {
     return this.repos.writebacks.insertAudit(entry);
   }
 
+  /** Appends an automatic server-initiated audit record (e.g. rules auto-import from integration branch). */
+  recordAuto(input: {
+    action: string;
+    entityType: string;
+    entityId: string;
+    projectId?: string;
+    author?: string;
+    summary: string;
+  }): AuditLogEntry {
+    const entry: AuditLogEntry = {
+      id: randomUUID(),
+      at: nowIso(),
+      memberId: 'system',
+      via: 'auto',
+      author: input.author ?? '自動匯入',
+      action: input.action,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      ...(input.projectId ? { projectId: input.projectId } : {}),
+      summary: input.summary,
+    };
+    return this.repos.writebacks.insertAudit(entry);
+  }
+
   list(options?: { projectId?: string; limit?: number }): AuditLogEntry[] {
     return this.repos.writebacks.listAudit(options);
   }

@@ -264,7 +264,13 @@ export async function runCoreCommand(
       `- 規範範本：${projectKindNames[project.kind]}`,
       `- 節點統計：共 ${nodes.length} 個（待辦 ${counts.todo} · 進行中 ${counts.doing} · 阻塞 ${counts.blocked} · 待確認 ${counts.review} · 已完成 ${counts.done}）`,
       `- 待處理互動（Inbox）：${inbox.length} 項`,
-      `- 規範狀態：${rulesCheck.upToDate ? `已同步 (${merged.version})` : `${localRulesStateNames[rulesCheck.state]}（伺服器 ${merged.version}，待變更 ${rulesCheck.pendingCount} 檔），建議執行 kn rules ${rulesCheck.conflictCount > 0 ? 'diff' : 'apply'}`}`,
+      `- 規範狀態：${
+        rulesCheck.upToDate
+          ? rulesCheck.localAheadCount > 0
+            ? `已同步 (${merged.version}；另有 ${rulesCheck.localAheadCount} 個本機較新的專案規範檔待提交至整合分支後自動匯入)`
+            : `已同步 (${merged.version})`
+          : `${localRulesStateNames[rulesCheck.state]}（伺服器 ${merged.version}，待變更 ${rulesCheck.pendingCount} 檔），建議執行 kn rules ${rulesCheck.conflictCount > 0 ? 'diff' : 'apply'}`
+      }`,
     ];
     if (gapsText) {
       lines.push(`- 專案規範完整度：${gapsText}（見通用規範 rules/common/project-memory.md；只提醒，不擋作業）`);

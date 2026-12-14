@@ -24,7 +24,7 @@
 
 | 觸發條件 | 正文 |
 | --- | --- |
-| 建置 H5 靜態包、排查子路徑 404、`kn demo publish` 發佈與多畫幅試玩驗收 | [H5 Demo 建置與發佈驗收](.agents/skills/h5-demo-publish/SKILL.md) |
+| 建置 H5 靜態包、排查子路徑 404、`kn demo publish` 發佈、多畫幅試玩驗收與自動化瀏覽器測試的繪圖設定 | [H5 Demo 建置與發佈驗收](.agents/skills/h5-demo-publish/SKILL.md) |
 | 實作或評審工程改動、打包體積、模組邊界與既有能力重用 | [工程紀律與資源重用](rules/common/engineering.md) |
 | 定位功能擁有者、配置來源、資源清單與現有驗證入口 | [專案事實表](rules/common/project-facts.md) |
 | 決定靜態配置、關卡、每局狀態、存檔或生成物的唯一寫入者 | [資料與資源歸屬](rules/common/data-ownership.md) |

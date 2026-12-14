@@ -11,6 +11,7 @@ import './styles/rules.css';
 import './styles/proposals.css';
 import './styles/media-viewer.css';
 import './styles/sidebar.css';
+import './styles/dependencies.css';
 
 const rootEl = document.getElementById('root');
 if (rootEl) {

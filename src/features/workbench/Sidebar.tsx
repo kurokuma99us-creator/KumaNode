@@ -19,8 +19,15 @@ import { useMemo, useState } from 'react';
 import type { KumaNode, Project, ProjectKind } from '../../../shared/domain/node.ts';
 import { byPosition, projectKindDescriptions, projectKindNames, projectKinds } from '../../../shared/domain/node.ts';
 import { errorMessage } from '../../../shared/error-message.ts';
+import {
+  type DispatchReadiness,
+  buildDispatchReadiness,
+  describeNodeDependencies,
+  formatReadinessHint,
+} from '../../../shared/node-readiness.ts';
 import { apiJson } from '../../platform/api-client.ts';
 import { navigate, type Route } from '../../router.ts';
+import { NodeStatusMark } from '../../shared-ui/NodeStatusMark.tsx';
 import { useWorkspace } from '../../state/workspace-context.tsx';
 
 const hideDoneStorageKey = 'kn.sidebar.hideDone';
@@ -91,6 +98,25 @@ export function Sidebar({
       if (g.kind === 'blocker' && !g.resolvedAt) map.set(g.nodeId, (map.get(g.nodeId) ?? 0) + 1);
     }
     return map;
+  }, [workspace]);
+
+  // Mark and tooltip for each not-yet-started node: ready to dispatch, or which prerequisites it still waits for.
+  const readinessByNode = useMemo(() => {
+    const marks = new Map<string, { readiness: DispatchReadiness; hint: string }>();
+    if (!workspace) return marks;
+    const byProject = new Map<string, KumaNode[]>();
+    for (const n of workspace.nodes) {
+      const list = byProject.get(n.projectId) ?? [];
+      list.push(n);
+      byProject.set(n.projectId, list);
+    }
+    for (const nodes of byProject.values()) {
+      for (const [id, readiness] of buildDispatchReadiness(nodes)) {
+        const n = nodes.find(item => item.id === id);
+        if (n) marks.set(id, { readiness, hint: formatReadinessHint(describeNodeDependencies(n, nodes)) });
+      }
+    }
+    return marks;
   }, [workspace]);
 
   const { treeByProject, hiddenDoneCount } = useMemo(() => {
@@ -210,6 +236,7 @@ export function Sidebar({
     const isCollapsed = collapsed.has(node.id) && !search.trim();
     const isActive = route.kind === 'node' && route.projectId === projectId && route.nodeId === node.id;
     const pending = pendingByNode.get(node.id) ?? 0;
+    const readinessMark = readinessByNode.get(node.id);
 
     return (
       <div key={node.id}>
@@ -232,7 +259,7 @@ export function Sidebar({
           >
             {kids.length > 0 ? isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} /> : null}
           </button>
-          <span className={`status-dot ${node.status}`} />
+          <NodeStatusMark status={node.status} readiness={readinessMark?.readiness} hint={readinessMark?.hint} />
           <span className="tree-title" title={`${node.title}（${node.shortCode}）`}>
             {node.title}
           </span>

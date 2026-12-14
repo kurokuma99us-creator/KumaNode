@@ -25,12 +25,14 @@ import { formatAgentStartCommand, formatFullNodeSnapshot } from '../../../shared
 import type { KumaNode, NodeKind, NodeStatus } from '../../../shared/domain/node.ts';
 import { byPosition, nodeKindNames, nodeStatuses, nodeStatusNames } from '../../../shared/domain/node.ts';
 import { errorMessage } from '../../../shared/error-message.ts';
+import { buildDispatchReadiness, describeNodeDependencies } from '../../../shared/node-readiness.ts';
 import { checkProjectReadme, formatProjectReadmeGaps } from '../../../shared/project-readme-check.ts';
 import type { ProjectRulesResponse } from '../../../shared/domain/rules.ts';
 import { apiJson, apiUpload } from '../../platform/api-client.ts';
 import { navigate, type ProjectRootTab } from '../../router.ts';
 import { CopyButton } from '../../shared-ui/CopyButton.tsx';
 import { MarkdownView } from '../../shared-ui/MarkdownView.tsx';
+import { NodeStatusMark } from '../../shared-ui/NodeStatusMark.tsx';
 import { type MediaItem, mediaKind, useMediaViewer } from '../../shared-ui/MediaViewer.tsx';
 import { useWorkspace } from '../../state/workspace-context.tsx';
 import { ProjectDemoView } from '../demos/ProjectDemoView.tsx';
@@ -39,6 +41,7 @@ import { RulesView } from '../rules/RulesView.tsx';
 import { AuditView } from '../settings/AuditView.tsx';
 import { ProjectSettingsView } from '../settings/ProjectSettingsView.tsx';
 import { ProjectToolsView } from '../tools/ProjectToolsView.tsx';
+import { DependencySection } from './DependencySection.tsx';
 import { initialNodeSectionTab, type NodeSectionTab, NodeSectionTabs } from './NodeSectionTabs.tsx';
 import { ProgressSection } from './ProgressSection.tsx';
 import { ProjectBoardView } from './ProjectBoardView.tsx';
@@ -128,6 +131,12 @@ export function NodeView({
     return { total, done };
   }, [node, children, projectNodes]);
 
+  const readinessById = useMemo(() => buildDispatchReadiness(projectNodes), [projectNodes]);
+  const dependencyOverview = useMemo(
+    () => (node ? describeNodeDependencies(node, projectNodes) : null),
+    [node, projectNodes],
+  );
+
   const nodeProposals = useMemo(
     () => (workspace && node ? workspace.proposals.filter(p => p.nodeId === node.id) : []),
     [workspace, node],
@@ -151,7 +160,7 @@ export function NodeView({
     [workspace?.members],
   );
 
-  if (!project || !node || !rootNode || !workspace) {
+  if (!project || !node || !rootNode || !workspace || !dependencyOverview) {
     return (
       <div className="page-inner">
         <div className="panel">找不到該節點或專案。</div>
@@ -485,6 +494,16 @@ export function NodeView({
 
           {nodeTab === 'info' ? (
             <>
+              {/* Dependencies come first: they decide whether the node can be dispatched at all. */}
+              {!isRoot ? (
+                <DependencySection
+                  projectId={projectId}
+                  node={node}
+                  overview={dependencyOverview}
+                  readinessById={readinessById}
+                />
+              ) : null}
+
               {/* Details & References */}
               <div className="panel stack">
                 <div className="panel-header" style={{ marginBottom: 4 }}>
@@ -764,7 +783,7 @@ export function NodeView({
                         onClick={() => navigate({ kind: 'node', projectId, nodeId: child.id })}
                       >
                         <span className="row">
-                          <span className={`status-dot ${child.status}`} />
+                          <NodeStatusMark status={child.status} readiness={readinessById.get(child.id)} />
                           <span>{child.title}</span>
                           <span className="node-code">{child.shortCode}</span>
                           <span className="muted" style={{ fontSize: 11.5 }}>

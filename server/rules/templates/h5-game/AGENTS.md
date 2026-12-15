@@ -12,7 +12,7 @@
 | --- | --- |
 | 查詢節點、開工拉取脈絡、送審計畫／審閱／交付、`--wait` 等待或記錄進展／阻塞 | [KumaNode CLI 協作手冊](.agents/skills/kumanode-workflow/SKILL.md) |
 | 判定授權、主流程試玩驗收、驗證證據、人工審批邊界或正式結案 | [授權、驗證與交付](rules/common/delivery.md) |
-| 工作區、Git 分支／Worktree、提交推送、建置產物與暫存檔存放 | [工作區與產物](rules/common/workspace.md) |
+| 工作區、Git 分支／Worktree、多平台發佈標籤與熱修、提交推送、建置產物隔離與暫存檔存放 | [工作區與產物](rules/common/workspace.md) |
 | 記錄關鍵決定、使用者偏好、已知問題、專案地圖，計畫核准後寫決議，驗收通過後任務收尾 | [專案記憶與收尾](rules/common/project-memory.md) |
 | 確定玩法設計、審閱方案、試玩回饋或需求變更 | [設計輸入與變更](rules/common/design-input.md) |
 | 使用付費生成工具、第三方字型／音效／圖像素材與預算控制 | [素材使用與製作預算](rules/common/material-use.md) |
@@ -24,12 +24,12 @@
 
 | 觸發條件 | 正文 |
 | --- | --- |
-| 建置 H5 靜態包、排查子路徑 404、`kn demo publish` 發佈、多畫幅試玩驗收與自動化瀏覽器測試的繪圖設定 | [H5 Demo 建置與發佈驗收](.agents/skills/h5-demo-publish/SKILL.md) |
-| 實作或評審工程改動、打包體積、模組邊界與既有能力重用 | [工程紀律與資源重用](rules/common/engineering.md) |
+| 建置 H5 靜態包、排查子路徑 404、`kn demo publish` 發佈、多畫幅試玩驗收、外部發行平台建置門禁與自動化瀏覽器測試的繪圖設定 | [H5 Demo 建置與發佈驗收](.agents/skills/h5-demo-publish/SKILL.md) |
+| 實作或評審工程改動、打包體積、模組邊界、外部平台抽象層與既有能力重用 | [工程紀律與資源重用](rules/common/engineering.md) |
 | 定位功能擁有者、配置來源、資源清單與現有驗證入口 | [專案事實表](rules/common/project-facts.md) |
-| 決定靜態配置、關卡、每局狀態、存檔或生成物的唯一寫入者 | [資料與資源歸屬](rules/common/data-ownership.md) |
+| 決定靜態配置、關卡、每局狀態、存檔、平台覆寫層或生成物的唯一寫入者 | [資料與資源歸屬](rules/common/data-ownership.md) |
 | 固定步長模擬、輸入（觸控／滑鼠／鍵盤）、渲染循環、DPR／Resize、切頁暫停與物件池 | [H5 遊戲執行時與架構](.agents/skills/h5-game-runtime/SKILL.md) |
-| HUD 版面、安全區、直橫屏適配、中文字型、音效解鎖、預載與 LocalStorage／IndexedDB 存檔 | [H5 UI、畫幅與資源管線](.agents/skills/h5-ui-and-assets/SKILL.md) |
+| HUD 版面、安全區與宿主膠囊避讓、直橫屏適配、中文字型、音效解鎖、預載與本地／雲端存檔 | [H5 UI、畫幅與資源管線](.agents/skills/h5-ui-and-assets/SKILL.md) |
 
 ## 美術與動畫製作
 

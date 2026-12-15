@@ -14,6 +14,7 @@ import type {
 } from '../../shared/domain/node.ts';
 import { projectKinds } from '../../shared/domain/node.ts';
 import { AppError } from '../core/errors.ts';
+import { localPathBase, resolveStoredLocalPath, toStoredLocalPath } from '../infra/local-path.ts';
 import type { SqliteDatabase } from './database.ts';
 import type { WorkspaceBus } from './workspace-bus.ts';
 
@@ -40,11 +41,11 @@ function parseNodeKind(raw: unknown, parentId: unknown): NodeKind {
   return value === 'group' || value === 'task' ? value : 'task';
 }
 
-function mapProject(row: RawRow): Project {
+function mapProject(row: RawRow, localPathRoot: string): Project {
   return {
     id: String(row.id),
     kind: parseProjectKind(row.kind),
-    localPath: String(row.local_path ?? ''),
+    localPath: resolveStoredLocalPath(String(row.local_path ?? ''), localPathRoot),
     remoteUrl: String(row.remote_url ?? ''),
     integrationBranch: String(row.integration_branch ?? 'main'),
     commitUrlTemplate: String(row.commit_url_template ?? ''),
@@ -86,20 +87,40 @@ function mapNode(row: RawRow): KumaNode {
 export class NodeRepo {
   private readonly database: SqliteDatabase;
   private readonly bus: WorkspaceBus;
+  /** KN root that relative `localPath` values are stored against (see `server/infra/local-path.ts`). */
+  private readonly localPathRoot: string;
 
   constructor(database: SqliteDatabase, bus: WorkspaceBus) {
     this.database = database;
     this.bus = bus;
+    this.localPathRoot = localPathBase(database.dataDirectory);
+    this.migrateLocalPathsToStoredForm();
+  }
+
+  /** Rewrites legacy absolute `localPath` values into the portable stored form (no revision bump, no patch). */
+  private migrateLocalPathsToStoredForm(): void {
+    const hasProjects = this.database.db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'projects'")
+      .get();
+    if (!hasProjects) return;
+    const rows = this.database.db.prepare('SELECT id, local_path FROM projects').all() as RawRow[];
+    for (const row of rows) {
+      const current = String(row.local_path ?? '');
+      const stored = toStoredLocalPath(resolveStoredLocalPath(current, this.localPathRoot), this.localPathRoot);
+      if (stored !== current) {
+        this.database.db.prepare('UPDATE projects SET local_path = ? WHERE id = ?').run(stored, String(row.id));
+      }
+    }
   }
 
   listProjects(): Project[] {
     const rows = this.database.db.prepare('SELECT * FROM projects ORDER BY created_at ASC').all() as RawRow[];
-    return rows.map(mapProject);
+    return rows.map(row => mapProject(row, this.localPathRoot));
   }
 
   findProject(id: string): Project | undefined {
     const row = this.database.db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as RawRow | undefined;
-    return row ? mapProject(row) : undefined;
+    return row ? mapProject(row, this.localPathRoot) : undefined;
   }
 
   getProject(id: string): Project {
@@ -108,7 +129,9 @@ export class NodeRepo {
     return project;
   }
 
-  saveProject(project: Project): Project {
+  saveProject(input: Project): Project {
+    const storedLocalPath = toStoredLocalPath(input.localPath, this.localPathRoot);
+    const project: Project = { ...input, localPath: resolveStoredLocalPath(storedLocalPath, this.localPathRoot) };
     this.database.db
       .prepare(
         `INSERT INTO projects (
@@ -130,7 +153,7 @@ export class NodeRepo {
       .run(
         project.id,
         project.kind,
-        project.localPath,
+        storedLocalPath,
         project.remoteUrl,
         project.integrationBranch,
         project.commitUrlTemplate,

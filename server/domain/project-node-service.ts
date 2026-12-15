@@ -3,7 +3,6 @@
  * session pointer tracking (`node start`) and automatic CLI Git ref recording.
  */
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
 import type { AuthIdentity } from '../../shared/domain/auth.ts';
 import type {
   ClientGitContext,
@@ -24,6 +23,7 @@ import { nowIso } from '../../shared/time.ts';
 import { AppError } from '../core/errors.ts';
 import type { Repositories } from '../db/index.ts';
 import { normalizeRemoteUrl } from '../infra/git-url.ts';
+import { realPathOrResolved } from '../infra/local-path.ts';
 import type { AuditService } from './audit-service.ts';
 import { BRIEF_CRITICAL_SECTIONS, checkProjectReadme } from '../../shared/project-readme-check.ts';
 import { PROJECT_ENTRY_PATH } from '../../shared/domain/rules.ts';
@@ -35,7 +35,7 @@ function normalizeLabels(raw: string[] | undefined): string[] {
 function normalizeLocalPathForMatch(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
-  return resolve(trimmed)
+  return realPathOrResolved(trimmed)
     .replace(/[\\/]+$/, '')
     .toLowerCase();
 }
@@ -134,7 +134,7 @@ export class ProjectNodeService {
       const projectId = randomUUID();
       const demoPort = this.allocateDemoPort(input.demoPort);
       const kind: ProjectKind = input.kind ?? 'general';
-      const project: Project = {
+      const draft: Project = {
         id: projectId,
         kind,
         localPath: input.localPath?.trim() ?? '',
@@ -148,7 +148,7 @@ export class ProjectNodeService {
         createdAt: now,
         updatedAt: now,
       };
-      this.repos.nodes.saveProject(project);
+      const project = this.repos.nodes.saveProject(draft);
 
       const rootNode: KumaNode = {
         id: randomUUID(),
@@ -213,7 +213,7 @@ export class ProjectNodeService {
         nextDemoPort = this.allocateDemoPort(input.demoPort);
       }
       const nextKind = input.kind ?? existing.kind;
-      const next: Project = {
+      const draft: Project = {
         ...existing,
         kind: nextKind,
         localPath: input.localPath !== undefined ? input.localPath.trim() : existing.localPath,
@@ -227,7 +227,7 @@ export class ProjectNodeService {
         revision: existing.revision + 1,
         updatedAt: nowIso(),
       };
-      this.repos.nodes.saveProject(next);
+      const next = this.repos.nodes.saveProject(draft);
       const kindNote = nextKind !== existing.kind ? `（規範範本變更為 ${projectKindNames[nextKind]}）` : '';
       this.audit.record({
         identity,

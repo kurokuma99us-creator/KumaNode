@@ -2,10 +2,11 @@
  * @file KumaNode HTTP server entrypoint: starts main server (`127.0.0.1:4886` by default, live rebind on remote toggle),
  * dedicated per-project Demo ports, runtime discovery file and graceful shutdown.
  */
+import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { nowIso } from '../shared/time.ts';
 import { createApp } from './app.ts';
 import { createServices } from './bootstrap/services.ts';
@@ -118,10 +119,24 @@ export async function startServer(options?: {
   return { port: activePort, url, services, close };
 }
 
-const isMainModule =
-  Boolean(process.argv[1]) &&
-  pathToFileURL(resolve(process.argv[1] ?? '')).href.toLowerCase() === import.meta.url.toLowerCase();
-if (isMainModule) {
+/**
+ * Compares by real path: Node resolves the main module through junctions/symlinks for `import.meta.url`
+ * while `process.argv[1]` keeps the path as typed, so a launch via a junction would otherwise never start.
+ */
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const toRealPath = (path: string): string => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  const self = toRealPath(fileURLToPath(import.meta.url));
+  return toRealPath(resolve(entry)).toLowerCase() === self.toLowerCase();
+}
+if (isMainModule()) {
   startServer()
     .then(running => {
       const shutdown = () => {

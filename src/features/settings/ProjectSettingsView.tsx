@@ -81,7 +81,10 @@ export function ProjectSettingsView({ project, rootTitle }: { project: Project; 
           </span>
         </label>
         <label className="stack" style={{ gap: 4 }}>
-          <span className="muted">伺服器端本機主檢出路徑（localPath，留空則不讀本機 Git）</span>
+          <span className="muted">
+            伺服器端本機主檢出路徑（localPath，留空則不讀本機 Git；與 KN 同一磁碟時會以相對於 KN
+            的路徑儲存，整批搬移資料夾後不必重設）
+          </span>
           <input className="input mono" value={localPath} onChange={e => setLocalPath(e.target.value)} />
         </label>
         <label className="stack" style={{ gap: 4 }}>

@@ -48,14 +48,34 @@ export function isSkillPath(path: string): boolean {
 }
 
 /**
+ * Whether `path` is a skill reference file `.agents/skills/<name>/references/<file>.md` (one level only). It belongs
+ * to the rule layer (common or project) that owns the skill's `SKILL.md`.
+ */
+export function isSkillReferencePath(path: string): boolean {
+  const parts = path.split('/');
+  if (parts.length !== 5 || parts[0] !== '.agents' || parts[1] !== 'skills' || parts[3] !== 'references') {
+    return false;
+  }
+  const file = parts[4] ?? '';
+  return isSkillPath(`.agents/skills/${parts[2]}/SKILL.md`) && file.endsWith('.md') && PORTABLE_SEGMENT_RE.test(file);
+}
+
+/** `SKILL.md` path of the skill owning `path` (a skill file or one of its reference files), or `null`. */
+export function skillEntryPathOf(path: string): string | null {
+  if (isSkillPath(path)) return path;
+  if (isSkillReferencePath(path)) return `.agents/skills/${path.split('/')[2]}/SKILL.md`;
+  return null;
+}
+
+/**
  * Whether `path` may exist in a rule set of `scope`:
- * - Common: `AGENTS.md`, `rules/common/**\/*.md`, or `.agents/skills/<name>/SKILL.md`
- * - Project: `rules/project/**\/*.md`, or `.agents/skills/<name>/SKILL.md`
+ * - Common: `AGENTS.md`, `rules/common/**\/*.md`, `.agents/skills/<name>/SKILL.md` or its `references/<file>.md`
+ * - Project: `rules/project/**\/*.md`, `.agents/skills/<name>/SKILL.md` or its `references/<file>.md`
  */
 export function allowedRulePath(path: string, scope: 'common' | 'project'): boolean {
   if (!path || path.length > 200 || path.includes('\\') || path.includes('\0') || path.includes(':')) return false;
   if (isForbiddenCustomAgentPath(path)) return false;
-  if (isSkillPath(path)) return true;
+  if (isSkillPath(path) || isSkillReferencePath(path)) return true;
   if (scope === 'common' && path === COMMON_ENTRY_PATH) return true;
   const parts = path.split('/');
   return (

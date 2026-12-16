@@ -23,7 +23,19 @@ import {
   PROJECT_ENTRY_PATH,
   WORKFLOW_SKILL_PATH,
 } from '../shared/domain/rules.ts';
-import { allowedRulePath, validateMarkdownLinks, validateSkillFrontmatter } from '../shared/rules-utils.ts';
+import {
+  PROJECT_README_CHAR_BUDGET,
+  PROJECT_README_DECISION_CHAR_BUDGET,
+  type ProjectReadmeSize,
+} from '../shared/project-readme-check.ts';
+import {
+  allowedRulePath,
+  isSkillReferencePath,
+  parseKnManifest,
+  skillEntryPathOf,
+  validateMarkdownLinks,
+  validateSkillFrontmatter,
+} from '../shared/rules-utils.ts';
 import { openRepositories } from '../server/db/index.ts';
 import { CURRENT_SCHEMA_VERSION } from '../server/db/schema.ts';
 import { startServer } from '../server/index.ts';
@@ -373,6 +385,212 @@ test('rules API, validation guards, read-only inspect, local import and kn rules
       encoding: 'utf8',
     }).trim();
     assert.equal(finalCommits, initialCommits, 'KN must NEVER create Git commits');
+  } finally {
+    await running.close();
+    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(homeDir, { recursive: true, force: true });
+    rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test('skill reference paths: one level under references/, owned by the skill, no frontmatter required', () => {
+  const ref = '.agents/skills/my-skill/references/失敗案例 v2.md';
+  for (const scope of ['common', 'project'] as const) {
+    assert.ok(allowedRulePath(ref, scope));
+    assert.ok(allowedRulePath('.agents/skills/my-skill/references/prompts.md', scope));
+    for (const bad of [
+      '.agents/skills/my-skill/references/deep/prompts.md',
+      '.agents/skills/my-skill/references/prompts.txt',
+      '.agents/skills/my-skill/references/.hidden.md',
+      '.agents/skills/my-skill/references/',
+      '.agents/skills/my-skill/refs/prompts.md',
+      '.agents/skills/my-skill/prompts.md',
+      '.agents/skills/my skill/references/prompts.md',
+      '.agents/skills/references/prompts.md',
+      'rules/references/prompts.md',
+    ]) {
+      assert.equal(allowedRulePath(bad, scope), false, bad);
+    }
+  }
+  assert.ok(isSkillReferencePath(ref));
+  assert.equal(isSkillReferencePath('.agents/skills/my-skill/SKILL.md'), false);
+  assert.equal(skillEntryPathOf(ref), '.agents/skills/my-skill/SKILL.md');
+  assert.equal(skillEntryPathOf('.agents/skills/my-skill/SKILL.md'), '.agents/skills/my-skill/SKILL.md');
+  assert.equal(skillEntryPathOf('rules/project/README.md'), null);
+  assert.equal(validateSkillFrontmatter(ref, '# 沒有 frontmatter 的參考檔\n'), null);
+});
+
+test('skill reference files follow their skill through save guards, merge, apply, removal and local import; kn status reports README size', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'kn-skillref-data-'));
+  const homeDir = mkdtempSync(join(tmpdir(), 'kn-skillref-home-'));
+  const repoDir = mkdtempSync(join(tmpdir(), 'kn-skillref-repo-'));
+
+  execFileSync('git', ['init', '-b', 'main'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'dev@kumanode.local'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Dev'], { cwd: repoDir, stdio: 'ignore' });
+  writeFileSync(join(repoDir, 'README.md'), '# test\n', 'utf8');
+  execFileSync('git', ['add', '.'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'initial'], { cwd: repoDir, stdio: 'ignore' });
+
+  const running = await startServer({
+    port: 0,
+    dataDirectory: dataDir,
+    writeDiscovery: false,
+    enableDemoListeners: false,
+    enableBackupScheduler: false,
+  });
+
+  try {
+    const base = running.url;
+    const env = { KN_URL: base, KUMANODE_HOME: homeDir };
+    const projRes = await fetch(`${base}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '技能參考檔測試', kind: 'h5-game', localPath: repoDir }),
+    });
+    assert.equal(projRes.status, 201);
+    const { project } = (await projRes.json()) as { project: { id: string } };
+    const rulesUrl = `${base}/api/projects/${project.id}/rules`;
+    const patchProject = async (path: string, file: { path: string; content: string } | null) => {
+      const view = (await (await fetch(rulesUrl)).json()) as ProjectRulesResponse;
+      return fetch(rulesUrl, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revision: view.project.revision, path, file }),
+      });
+    };
+
+    const skillPath = '.agents/skills/custom-check/SKILL.md';
+    const refPath = '.agents/skills/custom-check/references/cases.md';
+    const commonSkillRef = '.agents/skills/h5-demo-publish/references/checklist.md';
+    const skillContent =
+      '---\nname: custom-check\ndescription: 測試用專案技能。\n---\n\n# 專案技能\n\n見[失敗案例](references/cases.md)。\n';
+
+    // 1. A reference file needs its skill in the same layer: no skill yet, and a common skill's folder, are both refused
+    const orphan = await patchProject(refPath, { path: refPath, content: '# 失敗案例\n' });
+    assert.equal(orphan.status, 422);
+    assert.ok(((await orphan.json()) as { error: string }).error.includes(skillPath));
+    assert.equal((await patchProject(commonSkillRef, { path: commonSkillRef, content: '# 檢查表\n' })).status, 422);
+    const nested = '.agents/skills/custom-check/references/deep/cases.md';
+    const nestedRes = await patchProject(nested, { path: nested, content: '# 太深\n' });
+    assert.equal(nestedRes.status, 422);
+    assert.ok(((await nestedRes.json()) as { error: string }).error.includes('references/<檔名>.md'));
+
+    // 2. With the skill in place the reference saves without frontmatter and merges as a project file
+    assert.equal((await patchProject(skillPath, { path: skillPath, content: skillContent })).status, 200);
+    const addRef = await patchProject(refPath, { path: refPath, content: '# 失敗案例\n\n- 案例一。\n' });
+    assert.equal(addRef.status, 200);
+    const withRef = (await addRef.json()) as ProjectRulesResponse;
+    assert.equal(withRef.merged.files.find(f => f.path === refPath)?.owner, 'project');
+    assert.deepEqual(withRef.linkIssues, []);
+
+    // 3. The skill cannot be deleted or renamed while it still has reference files
+    assert.equal((await patchProject(skillPath, null)).status, 409);
+    const renamed = '.agents/skills/custom-check-2/SKILL.md';
+    assert.equal(
+      (
+        await patchProject(skillPath, {
+          path: renamed,
+          content: skillContent.replace('custom-check', 'custom-check-2'),
+        })
+      ).status,
+      409,
+    );
+
+    // 4. A common skill's reference file belongs to the common layer
+    const common0 = (await (await fetch(`${base}/api/rules/common?kind=h5-game`)).json()) as CommonRulesResponse;
+    const addCommonRef = await fetch(`${base}/api/rules/common`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'h5-game',
+        revision: common0.draft.revision,
+        path: commonSkillRef,
+        file: { path: commonSkillRef, content: '# 發佈檢查表\n' },
+      }),
+    });
+    assert.equal(addCommonRef.status, 200);
+    const mergedView = (await (await fetch(rulesUrl)).json()) as ProjectRulesResponse;
+    assert.equal(mergedView.merged.files.find(f => f.path === commonSkillRef)?.owner, 'common');
+
+    // 5. `kn rules apply` writes both reference files and lists them in the manifest with their owners
+    const apply1 = await runKn(['rules', 'apply'], { cwd: repoDir, env });
+    assert.equal(apply1.code, 0, apply1.stderr);
+    assert.ok(readFileSync(join(repoDir, refPath), 'utf8').includes('案例一'));
+    assert.ok(existsSync(join(repoDir, commonSkillRef)));
+    const manifest = parseKnManifest(readFileSync(join(repoDir, KN_MANIFEST_PATH), 'utf8'));
+    assert.equal(manifest?.files.find(f => f.path === refPath)?.owner, 'project');
+    assert.equal(manifest?.files.find(f => f.path === commonSkillRef)?.owner, 'common');
+
+    // 6. Local import picks up a new reference file of the project skill, never one dropped into a common skill
+    const localRef = '.agents/skills/custom-check/references/local-notes.md';
+    const strayRef = '.agents/skills/h5-demo-publish/references/stray.md';
+    writeFileSync(join(repoDir, localRef), '# 本機新增的參考檔\n', 'utf8');
+    writeFileSync(join(repoDir, strayRef), '# 放錯層的參考檔\n', 'utf8');
+    const importRes = await fetch(`${rulesUrl}/import-local`, { method: 'POST' });
+    assert.equal(importRes.status, 200);
+    const imported = (await importRes.json()) as { imported: string[]; project: { files: { path: string }[] } };
+    assert.ok(imported.imported.includes(localRef) && imported.imported.includes(refPath));
+    assert.ok(!imported.imported.includes(strayRef) && !imported.imported.includes(commonSkillRef));
+    assert.ok(imported.project.files.some(f => f.path === localRef));
+    rmSync(join(repoDir, strayRef));
+    // Apply once so the manifest tracks the imported file (apply never deletes files it does not track)
+    const applyTrack = await runKn(['rules', 'apply'], { cwd: repoDir, env });
+    assert.equal(applyTrack.code, 0, applyTrack.stderr);
+
+    // 7. Removing the reference files on the server removes them (and the empty folder) on the next apply
+    assert.equal((await patchProject(refPath, null)).status, 200);
+    assert.equal((await patchProject(localRef, null)).status, 200);
+    const apply2 = await runKn(['rules', 'apply'], { cwd: repoDir, env });
+    assert.equal(apply2.code, 0, apply2.stderr);
+    assert.equal(existsSync(join(repoDir, '.agents', 'skills', 'custom-check', 'references')), false);
+    assert.ok(existsSync(join(repoDir, skillPath)));
+    assert.equal((await patchProject(skillPath, null)).status, 200, 'a skill without references can be deleted again');
+
+    // 8. `kn status`: silent about README size within budget, reminds once it is over (advisory only)
+    const statusShort = await runKn(['status'], { cwd: repoDir, env });
+    assert.equal(statusShort.code, 0, statusShort.stderr);
+    assert.ok(!statusShort.stdout.includes('專案規範篇幅'));
+    const longItem = `- **太長的決定**：${'字'.repeat(PROJECT_README_DECISION_CHAR_BUDGET)}`;
+    const bigReadme = [
+      '# 專案專屬規範',
+      '## 專案方向',
+      '手機小遊戲。',
+      '## 已定的關鍵決定',
+      '- **短的決定**（2026-12-01）：TypeScript。',
+      longItem,
+      longItem,
+      '## 使用者偏好',
+      '- 要搞笑。',
+      '## 已知問題',
+      '- 換行符。',
+      '## 專案地圖',
+      `- \`src/\`：${'圖'.repeat(PROJECT_README_CHAR_BUDGET)}`,
+      '',
+    ].join('\n');
+    assert.equal(
+      (await patchProject(PROJECT_ENTRY_PATH, { path: PROJECT_ENTRY_PATH, content: bigReadme })).status,
+      200,
+    );
+    const statusJson = await runKn(['status', '--json'], { cwd: repoDir, env });
+    assert.equal(statusJson.code, 0, statusJson.stderr);
+    const size = (JSON.parse(statusJson.stdout) as { rules: { readmeSize: ProjectReadmeSize } }).rules.readmeSize;
+    assert.deepEqual(size, {
+      chars: Array.from(bigReadme).length,
+      charBudget: PROJECT_README_CHAR_BUDGET,
+      overBudget: true,
+      longDecisions: 2,
+      decisionCharBudget: PROJECT_README_DECISION_CHAR_BUDGET,
+    });
+    const statusBig = await runKn(['status'], { cwd: repoDir, env });
+    assert.equal(statusBig.code, 0, statusBig.stderr);
+    assert.ok(
+      statusBig.stdout.includes(
+        `- 專案規範篇幅：專案規範 README 約 ${size.chars.toLocaleString('en-US')} 字（建議 15,000 字內）；關鍵決定有 2 條超過 300 字`,
+      ),
+      statusBig.stdout,
+    );
+    assert.ok(statusBig.stdout.includes('只提醒，不擋作業'));
   } finally {
     await running.close();
     rmSync(dataDir, { recursive: true, force: true });

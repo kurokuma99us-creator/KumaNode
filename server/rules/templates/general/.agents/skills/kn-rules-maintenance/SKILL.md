@@ -9,8 +9,8 @@ description: 維護或評審 KumaNode 的 AGENTS.md、rules/common/、rules/proj
 
 - **根入口 [AGENTS.md](../../../AGENTS.md)**：僅保留協作原則、工作區紀律與觸發條件索引表，並必須直接連結至 [專案專屬規範](../../../rules/project/README.md)。
 - **通用規範（`rules/common/`）**：由 KumaNode 依專案範本類型（H5 遊戲／Unity 遊戲／一般專案）集中維護，供同類型專案共享。不在通用規範內登記單一專案的私密事實或臨時路徑。
-- **專案專屬規範（`rules/project/`）**：以 `rules/project/README.md` 為固定入口，登記本專案技術棧、目錄結構、已採用技能與例外約定；可依需求拆分更多 `.md` 文件（例如 `rules/project/architecture.md`）。
-- **Agent 技能（`.agents/skills/<name>/SKILL.md`）**：資料夾名稱須為小寫英數字與連字號（`[a-z0-9][a-z0-9-]*`），檔案開頭須包含 YAML frontmatter，且 `name` 與資料夾名稱完全一致並具備非空 `description`。
+- **專案專屬規範（`rules/project/`）**：以 `rules/project/README.md` 為固定入口，登記本專案技術棧、目錄結構、已採用技能與例外約定；可依需求拆分更多 `.md` 文件，也可以放子目錄（例如 `rules/project/architecture.md`、`rules/project/decisions/combat.md`）；入口檔要連到每個拆出去的檔。
+- **Agent 技能（`.agents/skills/<name>/SKILL.md`）**：資料夾名稱須為小寫英數字與連字號（`[a-z0-9][a-z0-9-]*`），檔案開頭須包含 YAML frontmatter，且 `name` 與資料夾名稱完全一致並具備非空 `description`。技能的長篇參考資料（提示詞、案例、歷次數據）可以放在 `.agents/skills/<name>/references/<檔名>.md`，由 `SKILL.md` 連過去；參考檔跟著它的技能走，通用技能的參考檔在通用範本維護。
 - **禁止自訂 `agents/` 目錄**：不要在 `.agents/agents/`、`.claude/agents/` 或 `.codex/agents/` 建立自訂代理設定檔；所有持續適用的流程與規範寫入 `AGENTS.md`、`rules/` 或 `.agents/skills/`。
 
 ## 2. 連結與修訂紀律

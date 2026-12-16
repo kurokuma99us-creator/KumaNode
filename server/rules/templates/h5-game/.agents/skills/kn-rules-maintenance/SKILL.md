@@ -8,8 +8,8 @@ description: 維護或評審 KumaNode 的 AGENTS.md、rules/common/、rules/proj
 ## 1. 目錄分工與根入口原則
 
 - **根入口 [AGENTS.md](../../../AGENTS.md)**：保留協作原則、H5 發佈鐵律與觸發條件索引表，並必須直接連結至 [專案專屬規範](../../../rules/project/README.md)。
-- **通用規範（`rules/common/`）**：由 KumaNode 依專案範本類型統一維護；單一專案的技術細節、畫幅規格、資源入口與例外約定一律記於 `rules/project/`。
-- **技能檔案（`.agents/skills/<name>/SKILL.md`）**：資料夾名僅用小寫英數字與連字號，開頭須含與資料夾同名的 YAML `name` 及非空 `description`。
+- **通用規範（`rules/common/`）**：由 KumaNode 依專案範本類型統一維護；單一專案的技術細節、畫幅規格、資源入口與例外約定一律記於 `rules/project/`。`rules/project/` 以 `README.md` 為固定入口，可以拆成多個 `.md` 檔，也可以放子目錄（例如 `rules/project/project-map.md`、`rules/project/decisions/combat.md`）；入口檔要連到每個拆出去的檔。
+- **技能檔案（`.agents/skills/<name>/SKILL.md`）**：資料夾名僅用小寫英數字與連字號，開頭須含與資料夾同名的 YAML `name` 及非空 `description`。技能的長篇參考資料（提示詞、案例、歷次數據）可以放在 `.agents/skills/<name>/references/<檔名>.md`，由 `SKILL.md` 連過去；參考檔跟著它的技能走，通用技能的參考檔在通用範本維護。
 - **禁止自訂 `agents/` 目錄**：不得於 `.agents/agents/`、`.claude/agents/` 或 `.codex/agents/` 建立自訂代理設定檔。
 
 ## 2. 連結檢查與本機套用

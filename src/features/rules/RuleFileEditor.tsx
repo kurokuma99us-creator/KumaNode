@@ -391,8 +391,8 @@ export function RuleFileEditor({
                   readOnly={readOnly || isFixedSelected}
                   placeholder={
                     target.scope === 'common'
-                      ? 'rules/common/example.md 或 .agents/skills/example/SKILL.md'
-                      : 'rules/project/example.md 或 .agents/skills/example/SKILL.md'
+                      ? 'rules/common/example.md、.agents/skills/example/SKILL.md 或其 references/example.md'
+                      : 'rules/project/example.md、.agents/skills/example/SKILL.md 或其 references/example.md'
                   }
                   onChange={e => setEditingFile({ ...editingFile, path: e.target.value })}
                 />

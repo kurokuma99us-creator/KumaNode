@@ -29,8 +29,10 @@ import {
   allowedRulePath,
   isForbiddenCustomAgentPath,
   isSkillPath,
+  isSkillReferencePath,
   normalizeLineEndings,
   parseKnManifest,
+  skillEntryPathOf,
   validateMarkdownLinks,
   validateSkillFrontmatter,
 } from '../../shared/rules-utils.ts';
@@ -361,11 +363,20 @@ export class RulesService {
     }
     const common = this.getCommonDraft(project.kind);
     const commonSkillsLower = new Set(common.files.filter(f => isSkillPath(f.path)).map(f => f.path.toLowerCase()));
+    // Skill files follow their skill: anything under a common skill stays common, and a reference file is only
+    // imported together with a valid project `SKILL.md` (scanned now or already stored).
+    const projectSkillsLower = new Set(
+      [...this.getProjectDraft(projectId).files, ...scanned]
+        .filter(f => isSkillPath(f.path) && !validateSkillFrontmatter(f.path, f.content))
+        .map(f => f.path.toLowerCase()),
+    );
     const validFiles: RuleFile[] = [];
     for (const file of scanned) {
-      if (isSkillPath(file.path)) {
-        if (commonSkillsLower.has(file.path.toLowerCase())) continue;
-        if (validateSkillFrontmatter(file.path, file.content)) continue;
+      const skillEntry = skillEntryPathOf(file.path)?.toLowerCase();
+      if (skillEntry) {
+        if (commonSkillsLower.has(skillEntry)) continue;
+        if (isSkillPath(file.path) && validateSkillFrontmatter(file.path, file.content)) continue;
+        if (isSkillReferencePath(file.path) && !projectSkillsLower.has(skillEntry)) continue;
       }
       validFiles.push(file);
     }
@@ -432,8 +443,12 @@ export class RulesService {
         sha256: sha256Hex(file.content),
       });
     }
+    const commonSkillsLower = new Set(common.files.filter(f => isSkillPath(f.path)).map(f => f.path.toLowerCase()));
     for (const file of projectDraft.files) {
       const key = file.path.toLowerCase();
+      // A reference file belongs to its skill's layer: one stored under a common skill is not a project file.
+      const skillEntry = skillEntryPathOf(file.path)?.toLowerCase();
+      if (skillEntry && commonSkillsLower.has(skillEntry)) continue;
       if (!byLowerPath.has(key)) {
         byLowerPath.set(key, {
           path: file.path,
@@ -510,8 +525,8 @@ export class RulesService {
         throw new AppError(
           422,
           scopeType === 'common'
-            ? '規範路徑無效，僅允許 AGENTS.md、rules/common/*.md 或 .agents/skills/<name>/SKILL.md'
-            : '規範路徑無效，僅允許 rules/project/*.md 或 .agents/skills/<name>/SKILL.md',
+            ? '規範路徑無效，僅允許 AGENTS.md、rules/common/ 底下的 .md（可含子目錄）、.agents/skills/<name>/SKILL.md 或該技能的 references/<檔名>.md'
+            : '規範路徑無效，僅允許 rules/project/ 底下的 .md（可含子目錄）、.agents/skills/<name>/SKILL.md 或該技能的 references/<檔名>.md',
         );
       }
 
@@ -551,6 +566,22 @@ export class RulesService {
               throw new AppError(409, `專案已存在同名技能：${file.path}`);
             }
           }
+        }
+      }
+
+      if (file && isSkillReferencePath(file.path)) {
+        const skillEntry = skillEntryPathOf(file.path) ?? '';
+        if (!rest.some(row => row.path.toLowerCase() === skillEntry.toLowerCase())) {
+          throw new AppError(
+            422,
+            `技能參考檔須放在本層規範已有的技能底下，請先建立 ${skillEntry}（通用技能的參考檔在通用範本維護）`,
+          );
+        }
+      }
+      if (isSkillPath(path) && file?.path !== path) {
+        const referenceDir = `${path.slice(0, -'SKILL.md'.length)}references`;
+        if (rest.some(row => row.path.toLowerCase().startsWith(`${referenceDir}/`.toLowerCase()))) {
+          throw new AppError(409, `此技能底下還有參考檔，請先移除 ${referenceDir}/ 內的檔案`);
         }
       }
 

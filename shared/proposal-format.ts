@@ -4,6 +4,57 @@
  */
 import type { ProposalKind, ProposalVersion } from './domain/writeback.ts';
 import { proposalKindNames } from './domain/writeback.ts';
+import { findSection } from './node-template.ts';
+
+const DELIVERY_TEMPLATE_HEAD = `## 完成項目
+
+1. **主要變更一**：說明實際落地的模組、功能或文件，並附相關提交 SHA（例如 \`abc1234\`）。
+2. **主要變更二**：說明相關整合與清理結果。
+`;
+
+const DELIVERY_TEMPLATE_TAIL = `## 驗證結果
+
+- **靜態檢查／編譯**：說明執行的命令與結果（例如 \`npm run typecheck\`、\`npm run lint\`）
+- **自動化測試**：說明通過／覆蓋範圍（例如 \`npm test\` X/X 通過）
+- **實測／Demo**：說明實際開啟路徑、畫幅或環境（含 \`publishId\`）
+
+## 已知限制與後續待辦
+
+- 誠實列出未覆蓋項目、環境限制或下一步需人工處理的節點
+`;
+
+/** Placeholder appended to every acceptance item of the delivery template's 「驗收對照」 section. */
+export const DELIVERY_ACCEPTANCE_PLACEHOLDER = '<證據（Demo／測試／實際觀察）或未驗原因>';
+
+const DELIVERY_ACCEPTANCE_HINT = `- 逐條列出任務書的驗收項目與對應證據（Demo／測試／實際觀察）；沒驗到的寫原因。可用 \`kn deliver template <ref>\` 帶出該節點的驗收項目。`;
+
+/**
+ * Builds the delivery template; `acceptanceItems` (the node brief's 「驗收」 list items) are expanded one per line
+ * under 「驗收對照」 so each one gets its evidence or the reason it was not verified. Empty input yields the hint line.
+ */
+export function buildDeliveryTemplate(acceptanceItems: string[] = []): string {
+  const rows =
+    acceptanceItems.length > 0
+      ? acceptanceItems.map(item => `- ${item}：${DELIVERY_ACCEPTANCE_PLACEHOLDER}`)
+      : [DELIVERY_ACCEPTANCE_HINT];
+  return `${DELIVERY_TEMPLATE_HEAD}\n## 驗收對照\n\n${rows.join('\n')}\n\n${DELIVERY_TEMPLATE_TAIL}`;
+}
+
+/**
+ * Extracts the top-level list items (`- [ ]`, `- [x]`, `-`, `*`, `1.`) of a node brief's 「驗收」 section
+ * (「完成條件」 for group nodes) as plain lines without the list marker, checkbox or trailing full stop.
+ */
+export function extractAcceptanceItems(details: string): string[] {
+  const body = findSection(details, '驗收', ['完成條件']);
+  if (!body) return [];
+  const items: string[] = [];
+  for (const line of body.replace(/\r\n/g, '\n').split('\n')) {
+    const match = /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(line);
+    const text = match?.[1]?.replace(/[。．.；;]+$/, '').trim();
+    if (text) items.push(text);
+  }
+  return items;
+}
 
 /** Standard structured Markdown starter templates for each proposal kind (always start at `##`). */
 export const PROPOSAL_TEMPLATES: Record<ProposalKind, string> = {
@@ -34,21 +85,7 @@ export const PROPOSAL_TEMPLATES: Record<ProposalKind, string> = {
 
 1. 請確認採用哪個方案或是否需調整方向。
 `,
-  delivery: `## 完成項目
-
-1. **主要變更一**：說明實際落地的模組、功能或文件，並附相關提交 SHA（例如 \`abc1234\`）。
-2. **主要變更二**：說明相關整合與清理結果。
-
-## 驗證結果
-
-- **靜態檢查／編譯**：說明執行的命令與結果（例如 \`npm run typecheck\`、\`npm run lint\`）
-- **自動化測試**：說明通過／覆蓋範圍（例如 \`npm test\` X/X 通過）
-- **實測／Demo**：說明實際開啟路徑、畫幅或環境（含 \`publishId\`）
-
-## 已知限制與後續待辦
-
-- 誠實列出未覆蓋項目、環境限制或下一步需人工處理的節點
-`,
+  delivery: buildDeliveryTemplate(),
 };
 
 export type ProposalGuideSpec = {
@@ -84,9 +121,9 @@ export const PROPOSAL_GUIDES: Record<ProposalKind, ProposalGuideSpec> = {
   delivery: {
     cliSignature:
       'kn deliver <ref> --summary "<一句話交付結論>" --file <delivery.md> [--verification-file <verify.md>] [--artifact "<標籤>:<路徑>"] [--demo <publishId>] [--attach <file>] [--proposal <id>] --wait',
-    templateCmd: 'kn deliver template',
+    templateCmd: 'kn deliver template <ref>',
     summaryRule: '--summary 只放 1–2 句交付結果，完成清單請傳入 --file，驗證命令與實測明細請傳入 --verification-file。',
-    recommendedSections: ['完成項目', '驗證結果', '已知限制與後續待辦'],
+    recommendedSections: ['完成項目', '驗收對照', '驗證結果', '已知限制與後續待辦'],
     exampleCmd:
       'kn deliver N-1 --summary "完成戰鬥模擬核心並通過 28 項測試，已發佈試玩 Demo。" --file delivery.md --verification-file verify.md --demo a1b2c3d4 --wait',
   },
@@ -102,7 +139,12 @@ export function formatProposalCliGuide(kind: ProposalKind): string {
     '',
     '用法：',
     `  ${guide.cliSignature}`,
-    `  ${guide.templateCmd}                       輸出標準 ${label} Markdown 範本`,
+    ...(kind === 'delivery'
+      ? [
+          '  kn deliver template <ref>                 輸出交付範本，「驗收對照」逐條帶出該節點任務書的驗收項目',
+          '  kn deliver template                       不帶 <ref>：輸出不含驗收項目的靜態範本（可離線）',
+        ]
+      : [`  ${guide.templateCmd}                       輸出標準 ${label} Markdown 範本`]),
     '',
     '欄位分工（重要，決定 Web 介面可讀性）：',
     `  --title <文字>            提案標題（可省略；建議簡短明確，如「模組拆分與實作計畫」；不要放節點編號）`,
@@ -143,6 +185,9 @@ export function formatProposalCliGuide(kind: ProposalKind): string {
           '  - 正文不超過 25 行，只寫要決定的事、做完會看到什麼、這次不做；檔案路徑、分支狀態、執行步驟與測試做法記在狀態紀錄，不放進計畫',
           '  - 每個問題 2～4 個選項，建議項排第一並標「（建議）」，每個選項用一句話寫使用者會看到什麼不同',
         ]
+      : []),
+    ...(kind === 'delivery'
+      ? ['  - 「驗收對照」逐條對應任務書的驗收項目：寫證據（Demo／測試／實際觀察），沒驗到的寫原因']
       : []),
     '  - 內文自 `##` 開始，段落控制在 3 行內；選項、步驟或對比優先使用 GFM 表格（| 欄位 | ... |）',
     '  - 驗收項目使用 `- [ ]` 勾選清單；路徑、指令、符號與 SHA 一律使用反引號 `` ` `` 包覆',

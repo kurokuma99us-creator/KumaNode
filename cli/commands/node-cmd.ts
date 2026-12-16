@@ -16,7 +16,12 @@ import { getFlag, getFlags, hasFlag, type ParsedArgs, readTextInput } from '../a
 import { KnClient } from '../client.ts';
 import { clearConfig, CliError, EXIT_ERROR, saveConfig } from '../config.ts';
 import { type LocalGitInspection, setLocalConfigProjectId, toClientGitContext } from '../git-env.ts';
-import { checkProjectReadme, formatProjectReadmeGaps } from '../../shared/project-readme-check.ts';
+import {
+  checkProjectReadme,
+  formatProjectReadmeGaps,
+  formatProjectReadmeSize,
+  measureProjectReadme,
+} from '../../shared/project-readme-check.ts';
 import { inspectLocalRules } from './rules-cmd.ts';
 
 type NodeContextResponse = {
@@ -251,11 +256,14 @@ export async function runCoreCommand(
     const rulesCheck = inspectLocalRules(resolve(gitInfo.toplevel ?? gitInfo.cwd), merged);
     const counts = { todo: 0, doing: 0, blocked: 0, review: 0, done: 0 };
     for (const n of nodes) counts[n.status]++;
-    const readmeGaps = checkProjectReadme(merged.files.find(f => f.path === 'rules/project/README.md')?.content);
+    const readmeContent = merged.files.find(f => f.path === 'rules/project/README.md')?.content;
+    const readmeGaps = checkProjectReadme(readmeContent);
     const gapsText = formatProjectReadmeGaps(readmeGaps);
+    const readmeSize = measureProjectReadme(readmeContent);
+    const sizeText = formatProjectReadmeSize(readmeSize);
     if (jsonMode) {
       process.stdout.write(
-        `${JSON.stringify({ project, rootNode, counts, inboxCount: inbox.length, rules: { serverVersion: merged.version, ...rulesCheck, readmeGaps }, git: toClientGitContext(gitInfo) }, null, 2)}\n`,
+        `${JSON.stringify({ project, rootNode, counts, inboxCount: inbox.length, rules: { serverVersion: merged.version, ...rulesCheck, readmeGaps, readmeSize }, git: toClientGitContext(gitInfo) }, null, 2)}\n`,
       );
       return true;
     }
@@ -274,6 +282,9 @@ export async function runCoreCommand(
     ];
     if (gapsText) {
       lines.push(`- 專案規範完整度：${gapsText}（見通用規範 rules/common/project-memory.md；只提醒，不擋作業）`);
+    }
+    if (sizeText) {
+      lines.push(`- 專案規範篇幅：${sizeText}（見通用規範 rules/common/project-memory.md；只提醒，不擋作業）`);
     }
     if (gitInfo.inRepo) {
       lines.push(`- 當前工作區：${gitInfo.branch ?? 'HEAD'} @ ${gitInfo.head?.slice(0, 7) ?? '-'} (${gitInfo.cwd})`);

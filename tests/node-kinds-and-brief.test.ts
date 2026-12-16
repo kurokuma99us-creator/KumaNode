@@ -275,6 +275,10 @@ test('node kinds: closing rules, withdrawal, supersession and start brief', asyn
     assert.ok(text.includes('已作廢 2 筆'));
     assert.ok(!text.includes('類型測試：'), 'project root details are not repeated in a task brief');
     assert.ok(text.includes('開工必讀：') && text.includes('已定的關鍵決定'));
+    assert.ok(
+      text.includes('先查該檔「專案地圖」（或它連結的地圖檔）') && !text.includes('同檔「專案地圖」'),
+      'the brief must not assume the map lives inside the README',
+    );
     assert.ok(text.includes('## 上層決議') && text.includes('M1-戰鬥原型（') && text.includes('場地寬度 960'));
     assert.ok(!text.includes('場地寬度 800') && !text.includes('根節點的管理決定'));
     assert.ok(text.includes('任務收尾'));

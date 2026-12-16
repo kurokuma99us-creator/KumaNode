@@ -1,7 +1,7 @@
 # 專案規範（KumaNode · H5 遊戲專案）
 
 - 本專案使用 **KumaNode（KN）** 作為專案控制面，透過全域指令 `kn` 與無限深度統一節點樹（`N-0`、`N-1`、…）及專用 H5 Demo 埠協作。所有規劃、附件、提案（計畫／審閱／交付）、進展與內容尋址 Demo 快照皆保存於 KN 伺服器單一資料目錄；專案倉庫內**不產生 `.kumanode/`，伺服器絕不寫入或自動提交倉庫**。完整指令見 [KumaNode CLI 協作手冊](.agents/skills/kumanode-workflow/SKILL.md)。
-- 開工前先執行 `kn node start <ref> --client <你的客戶端>` 拉取節點詳情、祖先脈絡、參考附圖與歷史決議；再從 [專案專屬規範](rules/project/README.md) 確認本專案引擎／框架（Canvas／WebGL／PixiJS／Phaser／Three.js 等）、建置入口、目標畫幅與例外約定，依本次工作查下表。
+- 開工前先執行 `kn node start <ref> --client <你的客戶端>`（只查詢、不接手時改用 `kn node show <ref>`，不會改節點狀態）拉取節點詳情、祖先脈絡、參考附圖與歷史決議；再從 [專案專屬規範](rules/project/README.md) 確認本專案引擎／框架（Canvas／WebGL／PixiJS／Phaser／Three.js 等）、建置入口、目標畫幅與例外約定，依本次工作查下表。
 - 任何 Agent（Codex、Claude Code、Antigravity 等）首次處理任務時先讀完 [Agent 溝通與程式修改規範](rules/common/codex-work.md)，再讀取下表命中的條款與技能；規範或任務範圍變更時補讀受影響章節。
 - **H5 Demo 發佈鐵律**：建置靜態產物時必須使用**相對資源路徑**（例如 Vite 設定 `base: './'`），不可在入口 HTML 產生以 `/` 開頭的 `src` 或 `href`；完成可玩版本後執行 `kn demo publish <產物目錄> --node <ref>` 並將 `publishId` 帶入 `kn deliver --demo <publishId> --wait`；只有遊戲本身有可玩或可看的變化才附 Demo，編輯器、開發工具與文件類交付不附。詳見 [H5 Demo 建置與發佈驗收](.agents/skills/h5-demo-publish/SKILL.md)。
 - **瀏覽器唯一人工審批**：核准、退回與驗收僅能在瀏覽器由人類完成；寫入前核對工作樹、分支與未提交基線，按實際執行的測試、試玩與觀察如實回報。

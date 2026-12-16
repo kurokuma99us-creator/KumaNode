@@ -66,7 +66,7 @@ description: 使用 kn CLI 與 KumaNode 專案控制面協作（開工拉取脈�
 - **編輯器與開發工具**：技能編輯器、數值編輯器這類專案工具放在專案根目錄 `tools/<工具名>/`，並附 `tools/<工具名>/kn-tool.json`（`name`、`description`、`command`、`port`、`path`；`command` 在專案根目錄執行，工具要監聽 `port` 並開放區網）。KN 專案首頁的「工具」頁簽會列出、啟動並開啟它，使用者從那裡驗收；交付內文寫明在「工具」頁簽開哪個工具、怎麼操作，不附 Demo。
 - **要使用者選方案**：所有方案放在同一份計畫或審閱裡，用 `--option "<代號>：<說明>"`（可重複）列出，多題時用 `--choices-file`（每題「## 題目」、多選題加「（可多選）」，選項「- A：說明」）；各方案的圖用 `--option-attach <代號>=<檔案>` 掛在選項底下。使用者在瀏覽器點選後才能通過，決議會列出「使用者點選的選項」。不要每個方案各送一份提案。
 - **交付（Delivery）**：`kn deliver <ref> --summary "<一句話交付結論>" --file <delivery.md> [--verification-file <f>] [--artifact "<標籤>:<路徑>"] [--demo <publishId>] [--attach <file>] [--proposal <id>] --wait`
-- **範本與說明**：`kn plan template`、`kn review template`、`kn deliver template` 輸出標準 Markdown 範本；`kn <plan|review|deliver> --help` 檢視完整欄位說明。
+- **範本與說明**：`kn plan template`、`kn review template`、`kn deliver template` 輸出標準 Markdown 範本；`kn deliver template <ref>` 另把該節點任務書的驗收項目逐條列進「驗收對照」，交付時每條寫上證據或沒驗到的原因；`kn <plan|review|deliver> --help` 檢視完整欄位說明。
 - **等待決議**：`kn wait <proposalId> [--timeout 90]`（逾時退出碼 `3` 時依提示重跑；連續約 10 次未決議時禮貌收尾並告知使用者正在等待瀏覽器審批）。
 - **關鍵進展與阻塞**：
   - `kn progress add <ref> --kind progress|status|blocker|decision|handoff --file <f>`

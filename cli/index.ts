@@ -36,6 +36,7 @@ const HELP_TEXT = `KumaNode CLI (kn)
   kn review submit <ref> --summary "<一句話>" --file <review.md> [--evidence-file <f>] [--demo <id>] [--wait]
   kn deliver <ref> --summary "<一句話>" --file <delivery.md> [--verification-file <f>] [--demo <id>] [--wait]
   kn plan|review|deliver template               輸出標準 Markdown 提案範本
+  kn deliver template <ref>                     交付範本的「驗收對照」逐條帶出該節點任務書的驗收項目
   kn <plan|review|deliver> --help               檢視欄位分工與撰寫指南
   kn wait <proposalId> [--timeout 90]           等待瀏覽器審批決議（逾時退出碼 3）
   kn proposal withdraw <proposalId> [--reason <r>] 撤回尚未決議的提案

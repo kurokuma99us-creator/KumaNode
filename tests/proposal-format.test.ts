@@ -9,10 +9,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import {
+  buildDeliveryTemplate,
+  DELIVERY_ACCEPTANCE_PLACEHOLDER,
+  extractAcceptanceItems,
   extractMarkdownSections,
+  formatProposalCliGuide,
   looksLikeMarkdownDocument,
   normalizeProposalDisplay,
   normalizeProposalSubmission,
+  PROPOSAL_GUIDES,
   PROPOSAL_TEMPLATES,
 } from '../shared/proposal-format.ts';
 import { startServer } from '../server/index.ts';
@@ -112,6 +117,63 @@ test('proposal-format unit: markdown detection, submission normalization, legacy
   assert.equal(sections[2]?.id, `${sections[0]?.id}-1`);
 });
 
+test('delivery template: 驗收對照 section lists the node brief acceptance items one per line', () => {
+  assert.deepEqual(PROPOSAL_GUIDES.delivery.recommendedSections, [
+    '完成項目',
+    '驗收對照',
+    '驗證結果',
+    '已知限制與後續待辦',
+  ]);
+  assert.deepEqual(
+    extractMarkdownSections(PROPOSAL_TEMPLATES.delivery).map(h => h.text),
+    PROPOSAL_GUIDES.delivery.recommendedSections,
+  );
+  assert.equal(PROPOSAL_TEMPLATES.delivery, buildDeliveryTemplate());
+  assert.ok(PROPOSAL_TEMPLATES.delivery.includes('逐條列出任務書的驗收項目與對應證據'));
+  assert.ok(PROPOSAL_TEMPLATES.delivery.includes('沒驗到的寫原因'));
+
+  const details = [
+    '## 目標',
+    '- 這一條不是驗收。',
+    '## 驗收（v2）',
+    '<!-- 可勾選的完整句子 -->',
+    '- [ ] 從未滿變成滿氣時正確觸發提示。',
+    '- [x] 保持滿氣期間不重複觸發一次性音效；',
+    '  - 巢狀補充不另成一條',
+    '* 提示不遮擋其他操作按鍵',
+    '1. 用 `npm test` 重現以上狀態.',
+    '',
+    '說明文字不算清單項目。',
+    '## 產出',
+    '- Demo',
+  ].join('\r\n');
+  const items = extractAcceptanceItems(details);
+  assert.deepEqual(items, [
+    '從未滿變成滿氣時正確觸發提示',
+    '保持滿氣期間不重複觸發一次性音效',
+    '提示不遮擋其他操作按鍵',
+    '用 `npm test` 重現以上狀態',
+  ]);
+  assert.deepEqual(extractAcceptanceItems('## 完成條件\n- 子節點全部完成\n'), ['子節點全部完成']);
+  assert.deepEqual(extractAcceptanceItems('## 目標\n- 沒有驗收一節\n'), []);
+  assert.deepEqual(extractAcceptanceItems('## 驗收\n只有敘述，沒有清單。\n'), []);
+
+  const filled = buildDeliveryTemplate(items);
+  assert.deepEqual(
+    extractMarkdownSections(filled).map(h => h.text),
+    PROPOSAL_GUIDES.delivery.recommendedSections,
+  );
+  for (const item of items) {
+    assert.ok(filled.includes(`- ${item}：${DELIVERY_ACCEPTANCE_PLACEHOLDER}\n`), item);
+  }
+  assert.ok(!filled.includes('逐條列出任務書的驗收項目與對應證據'), 'the hint is replaced by the real items');
+
+  const guide = formatProposalCliGuide('delivery');
+  assert.ok(guide.includes('kn deliver template <ref>') && guide.includes('## 驗收對照'));
+  assert.ok(guide.includes('不帶 <ref>'));
+  assert.ok(!formatProposalCliGuide('plan').includes('驗收對照'));
+});
+
 test('proposal-format E2E: offline CLI templates/help, --file submit, legacy --summary-file promotion and Inbox summary', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'kn-prop-data-'));
   const homeDir = mkdtempSync(join(tmpdir(), 'kn-prop-home-'));
@@ -182,6 +244,42 @@ test('proposal-format E2E: offline CLI templates/help, --file submit, legacy --s
     });
     assert.equal(uploadRes.status, 201);
     assert.equal(((await uploadRes.json()) as { attachment: { name: string } }).attachment.name, '方向D-v2-手機.png');
+
+    // 1b. `kn deliver template <ref>` expands that node's acceptance items; without a 「驗收」 list it falls back
+    const briefFile = join(homeDir, 'task-brief.md');
+    writeFileSync(
+      briefFile,
+      [
+        '## 目標',
+        '大招可用時玩家看得出來。',
+        '## 範圍與不做',
+        '不改按鍵布局。',
+        '## 依據',
+        '`docs/ult.md` 第 2 節。',
+        '## 驗收',
+        '- [ ] 滿氣時正確觸發提示。',
+        '- [ ] 提示不遮擋其他操作按鍵。',
+        '## 產出',
+        'Demo。',
+        '## 權限',
+        '無。',
+      ].join('\n'),
+      'utf8',
+    );
+    const taskRes = await runKn(
+      ['node', 'create', '--title', '大招提示', '--kind', 'task', '--details-file', briefFile, '--json'],
+      { cwd: repoDir, env },
+    );
+    assert.equal(taskRes.code, 0, taskRes.stderr);
+    const taskRef = (JSON.parse(taskRes.stdout) as { node: { shortCode: string } }).node.shortCode;
+    const filledTpl = await runKn(['deliver', 'template', taskRef], { cwd: repoDir, env });
+    assert.equal(filledTpl.code, 0, filledTpl.stderr);
+    assert.equal(filledTpl.stdout, buildDeliveryTemplate(['滿氣時正確觸發提示', '提示不遮擋其他操作按鍵']));
+    assert.equal(filledTpl.stderr, '');
+    const fallbackTpl = await runKn(['deliver', 'template', 'N-1'], { cwd: repoDir, env });
+    assert.equal(fallbackTpl.code, 0, fallbackTpl.stderr);
+    assert.equal(fallbackTpl.stdout, PROPOSAL_TEMPLATES.delivery);
+    assert.ok(fallbackTpl.stderr.includes('沒有「驗收」清單項目'));
 
     // 2. `kn node start` prints concise format hint
     const startOut = await runKn(['node', 'start', 'N-1'], { cwd: repoDir, env });

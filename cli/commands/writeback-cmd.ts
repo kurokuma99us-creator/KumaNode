@@ -3,7 +3,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
-import type { NodeAttachment } from '../../shared/domain/node.ts';
+import type { KumaNode, NodeAttachment } from '../../shared/domain/node.ts';
 import type {
   DeliveryArtifact,
   NodeProgress,
@@ -14,7 +14,12 @@ import type {
 } from '../../shared/domain/writeback.ts';
 import { proposalKindNames } from '../../shared/domain/writeback.ts';
 import { buildChoiceFromOptions, parseChoicesMarkdown } from '../../shared/proposal-choices.ts';
-import { normalizeProposalSubmission, PROPOSAL_TEMPLATES } from '../../shared/proposal-format.ts';
+import {
+  buildDeliveryTemplate,
+  extractAcceptanceItems,
+  normalizeProposalSubmission,
+  PROPOSAL_TEMPLATES,
+} from '../../shared/proposal-format.ts';
 import { getFlag, getFlags, hasFlag, type ParsedArgs, readTextInput } from '../args.ts';
 import type { KnClient } from '../client.ts';
 import { CliError, EXIT_ERROR, EXIT_UNREACHABLE, EXIT_WAIT_TIMEOUT } from '../config.ts';
@@ -232,7 +237,24 @@ export async function runWritebackCommand(
     ref = parsed.positionals[2];
   } else if (cmd === 'deliver') {
     if (parsed.positionals[1] === 'template') {
-      process.stdout.write(PROPOSAL_TEMPLATES.delivery);
+      const templateRef = parsed.positionals[2];
+      if (!templateRef) {
+        process.stdout.write(PROPOSAL_TEMPLATES.delivery);
+        return true;
+      }
+      // With a node ref, expand that node's 「驗收」 items under 「驗收對照」 (needs the server; plain form stays offline).
+      const { project } = await client.resolveProject(getFlag(parsed, 'project'), gitInfo);
+      const ctx = await client.requestJson<{ node: KumaNode }>(
+        'GET',
+        `/api/projects/${project.id}/nodes/${encodeURIComponent(templateRef)}`,
+      );
+      const items = extractAcceptanceItems(ctx.node.details);
+      if (items.length === 0) {
+        process.stderr.write(
+          `「${ctx.node.title}」的任務書沒有「驗收」清單項目，已輸出不含驗收項目的靜態範本；請自行逐條填寫「驗收對照」。\n`,
+        );
+      }
+      process.stdout.write(buildDeliveryTemplate(items));
       return true;
     }
     proposalKind = 'delivery';

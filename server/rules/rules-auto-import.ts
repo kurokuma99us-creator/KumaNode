@@ -19,8 +19,10 @@ import {
   allowedRulePath,
   isForbiddenCustomAgentPath,
   isSkillPath,
+  isSkillReferencePath,
   normalizeLineEndings,
   parseKnManifest,
+  skillEntryPathOf,
   validateSkillFrontmatter,
 } from '../../shared/rules-utils.ts';
 import { nowIso } from '../../shared/time.ts';
@@ -55,6 +57,12 @@ async function readCommittedText(repoRoot: string, commitSha: string, relPath: s
   if (!buf) return null;
   if (buf.includes(0)) return null;
   return normalizeLineEndings(buf.toString('utf8'));
+}
+
+/** Whether `path` is a common skill's `SKILL.md` or one of its reference files (never a project file). */
+function belongsToCommonSkill(path: string, commonSkillsLower: Set<string>): boolean {
+  const entry = skillEntryPathOf(path);
+  return entry !== null && commonSkillsLower.has(entry.toLowerCase());
 }
 
 function sameConflictList(a: RulesConflictDetail[] | undefined, b: RulesConflictDetail[]): boolean {
@@ -248,29 +256,59 @@ export class RulesAutoImportService {
         allowedRulePath(entry.path, 'project') &&
         !isForbiddenCustomAgentPath(entry.path)
       ) {
-        if (!isSkillPath(entry.path) || !commonSkillsLower.has(entry.path.toLowerCase())) {
+        if (!belongsToCommonSkill(entry.path, commonSkillsLower)) {
           candidateSet.add(entry.path);
         }
       }
     }
     for (const file of currentDraft.files) {
-      if (!isSkillPath(file.path) || !commonSkillsLower.has(file.path.toLowerCase())) {
+      if (!belongsToCommonSkill(file.path, commonSkillsLower)) {
         candidateSet.add(file.path);
+      }
+    }
+
+    // Reference files follow their skill: committed `references/*.md` of the project skills collected above are
+    // candidates too, including new ones the manifest does not list yet.
+    const projectSkillsLower = new Set([...candidateSet].filter(isSkillPath).map(p => p.toLowerCase()));
+    if (projectSkillsLower.size > 0) {
+      const skillTreeRaw = await gitReadOnlySafe(localPath, [
+        '-c',
+        'core.quotePath=false',
+        'ls-tree',
+        '-r',
+        '--name-only',
+        fullSha,
+        '--',
+        '.agents/skills',
+      ]);
+      for (const line of (skillTreeRaw ?? '').split(/\r?\n/)) {
+        const p = line.trim();
+        if (!isSkillReferencePath(p) || isForbiddenCustomAgentPath(p)) continue;
+        if (projectSkillsLower.has((skillEntryPathOf(p) ?? '').toLowerCase())) candidateSet.add(p);
       }
     }
 
     const committedContents = new Map<string, string | null>();
     const prevCommittedContents = new Map<string, string | null>();
+    const invalidSkillsLower = new Set<string>();
     for (const p of [...candidateSet].sort()) {
       if (this.stopped) return { status: 'skipped' };
       const text = await readCommittedText(localPath, fullSha, p);
       if (text !== null && isSkillPath(p) && validateSkillFrontmatter(p, text) !== null) {
         // Ignore project skill with invalid frontmatter rather than corrupting KN storage.
+        invalidSkillsLower.add(p.toLowerCase());
         continue;
       }
       committedContents.set(p, text);
       if (prevSha && prevSha !== fullSha) {
         prevCommittedContents.set(p, await readCommittedText(localPath, prevSha, p));
+      }
+    }
+    // A skill ignored for invalid frontmatter takes its reference files with it.
+    for (const p of [...committedContents.keys()]) {
+      if (isSkillReferencePath(p) && invalidSkillsLower.has((skillEntryPathOf(p) ?? '').toLowerCase())) {
+        committedContents.delete(p);
+        prevCommittedContents.delete(p);
       }
     }
 
@@ -298,7 +336,7 @@ export class RulesAutoImportService {
 
       for (const p of allPaths) {
         if (!committedContents.has(p)) continue;
-        if (isSkillPath(p) && latestCommonSkills.has(p.toLowerCase())) continue;
+        if (belongsToCommonSkill(p, latestCommonSkills)) continue;
 
         const repoContent = committedContents.get(p) ?? null;
         const repoHash = repoContent !== null ? sha256Hex(repoContent) : null;

@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -294,6 +294,122 @@ test('rules auto-import: main commits auto-import project rules & skills, ignore
     if (existsSync(wtDir)) {
       git(repoDir, ['worktree', 'remove', '--force', wtDir]);
     }
+    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(homeDir, { recursive: true, force: true });
+    rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test('rules auto-import: reference files of a project skill follow it; files under common or unknown skills are ignored', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'kn-auto-ref-data-'));
+  const homeDir = mkdtempSync(join(tmpdir(), 'kn-auto-ref-home-'));
+  const repoDir = initTempRepo();
+
+  const running = await startServer({
+    port: 0,
+    dataDirectory: dataDir,
+    writeDiscovery: false,
+    enableDemoListeners: false,
+    enableBackupScheduler: false,
+    enableRulesAutoImport: true,
+    rulesAutoImportIntervalMs: 120,
+  });
+
+  try {
+    const base = running.url;
+    const env = { KN_URL: base, KUMANODE_HOME: homeDir };
+    const projRes = await fetch(`${base}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '參考檔自動匯入', kind: 'h5-game', localPath: repoDir }),
+    });
+    assert.equal(projRes.status, 201);
+    const { project } = (await projRes.json()) as { project: { id: string } };
+
+    const view0 = (await (await fetch(`${base}/api/projects/${project.id}/rules`)).json()) as ProjectRulesResponse;
+    const skillPath = '.agents/skills/custom-flow/SKILL.md';
+    const addSkillRes = await fetch(`${base}/api/projects/${project.id}/rules`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        revision: view0.project.revision,
+        path: skillPath,
+        file: {
+          path: skillPath,
+          content: '---\nname: custom-flow\ndescription: 測試用專案技能。\n---\n\n# 專案技能\n',
+        },
+      }),
+    });
+    assert.equal(addSkillRes.status, 200);
+    const apply0 = await runKn(['rules', 'apply'], { cwd: repoDir, env });
+    assert.equal(apply0.code, 0, apply0.stderr);
+    git(repoDir, ['add', '.']);
+    git(repoDir, ['commit', '-m', 'chore: apply baseline rules']);
+
+    // 1. A brand-new reference file (not in the manifest) of the project skill is imported from main; a file under
+    //    a common skill, a nested one and one without a skill are not.
+    const refPath = '.agents/skills/custom-flow/references/cases.md';
+    const strayPaths = [
+      '.agents/skills/h5-demo-publish/references/stray.md',
+      '.agents/skills/custom-flow/references/deep/nested.md',
+      '.agents/skills/no-such-skill/references/orphan.md',
+    ];
+    const writeRepoFile = (rel: string, content: string) => {
+      mkdirSync(join(repoDir, rel, '..'), { recursive: true });
+      writeFileSync(join(repoDir, rel), content, 'utf8');
+    };
+    const refV1 = '# 失敗案例\n\n- 案例一。\n';
+    writeRepoFile(refPath, refV1);
+    for (const stray of strayPaths) writeRepoFile(stray, '# 不該匯入\n');
+    git(repoDir, ['add', '.']);
+    git(repoDir, ['commit', '-m', 'docs: add skill reference files']);
+    const commit1 = git(repoDir, ['rev-parse', 'HEAD']);
+
+    const synced1 = await waitFor(async () => {
+      const draft = running.services.rules.getProjectDraft(project.id);
+      return draft.files.find(f => f.path === refPath)?.content === refV1 ? draft : null;
+    });
+    for (const stray of strayPaths) {
+      assert.equal(
+        synced1.files.some(f => f.path === stray),
+        false,
+        stray,
+      );
+    }
+    const inspect1 = (await (
+      await fetch(`${base}/api/projects/${project.id}/rules/inspect`)
+    ).json()) as ProjectRulesInspection;
+    assert.equal(inspect1.conflictCount, 0);
+    assert.equal(inspect1.lastAutoImport?.commit, commit1);
+    assert.deepEqual(inspect1.lastAutoImport?.files, [refPath]);
+    const merged1 = running.services.rules.getMergedForProject(project.id);
+    assert.equal(merged1.files.find(f => f.path === refPath)?.owner, 'project');
+    assert.ok(!merged1.files.some(f => strayPaths.includes(f.path)));
+
+    // 2. Editing the reference file on main updates KN; deleting it removes it, the skill stays
+    const refV2 = '# 失敗案例\n\n- 案例一。\n- 案例二。\n';
+    writeRepoFile(refPath, refV2);
+    git(repoDir, ['add', '.']);
+    git(repoDir, ['commit', '-m', 'docs: update reference']);
+    await waitFor(async () => {
+      const draft = running.services.rules.getProjectDraft(project.id);
+      return draft.files.find(f => f.path === refPath)?.content === refV2 ? draft : null;
+    });
+
+    unlinkSync(join(repoDir, refPath));
+    git(repoDir, ['add', '-A']);
+    git(repoDir, ['commit', '-m', 'docs: remove reference']);
+    const synced3 = await waitFor(async () => {
+      const draft = running.services.rules.getProjectDraft(project.id);
+      return draft.files.some(f => f.path === refPath) ? null : draft;
+    });
+    assert.ok(synced3.files.some(f => f.path === skillPath));
+    const inspect3 = (await (
+      await fetch(`${base}/api/projects/${project.id}/rules/inspect`)
+    ).json()) as ProjectRulesInspection;
+    assert.equal(inspect3.conflictCount, 0);
+  } finally {
+    await running.close();
     rmSync(dataDir, { recursive: true, force: true });
     rmSync(homeDir, { recursive: true, force: true });
     rmSync(repoDir, { recursive: true, force: true });

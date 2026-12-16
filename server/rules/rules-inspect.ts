@@ -10,6 +10,8 @@ import { KN_MANIFEST_PATH } from '../../shared/domain/rules.ts';
 import {
   allowedRulePath,
   computeLocalRulesPlan,
+  isSkillPath,
+  isSkillReferencePath,
   normalizeLineEndings,
   parseKnManifest,
 } from '../../shared/rules-utils.ts';
@@ -93,6 +95,23 @@ export function scanRepoProjectRules(localPath: string): RuleFile[] {
       const text = safeReadFileUnderRoot(absRoot, entry.path);
       if (text !== null && !text.includes('\0')) {
         collected.set(entry.path, text);
+      }
+    }
+  }
+
+  // Reference files follow their skill: pick up `references/*.md` of every project-owned skill found above,
+  // including files not yet listed in the manifest.
+  for (const skillPath of [...collected.keys()].filter(isSkillPath)) {
+    const skillDir = skillPath.slice(0, -'/SKILL.md'.length);
+    const refsAbs = join(absRoot, ...skillDir.split('/'), 'references');
+    const refsStat = lstatSync(refsAbs, { throwIfNoEntry: false });
+    if (!refsStat?.isDirectory() || refsStat.isSymbolicLink()) continue;
+    for (const entry of readdirSync(refsAbs, { withFileTypes: true })) {
+      const rel = `${skillDir}/references/${entry.name}`;
+      if (!entry.isFile() || entry.isSymbolicLink() || !isSkillReferencePath(rel)) continue;
+      const text = safeReadFileUnderRoot(absRoot, rel);
+      if (text !== null && !text.includes('\0')) {
+        collected.set(rel, text);
       }
     }
   }

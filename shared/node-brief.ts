@@ -617,7 +617,7 @@ export function formatNodeBrief(ctx: NodeBriefContext, options?: { workflowHint?
   lines.push(
     '',
     '## 你的角色',
-    '- 開工必讀：專案規範 `rules/project/README.md` 的「已定的關鍵決定」「使用者偏好」「已知問題」，與本任務相關的都要遵守；找程式或素材先看同檔「專案地圖」。',
+    '- 開工必讀：專案規範 `rules/project/README.md` 的「已定的關鍵決定」「使用者偏好」「已知問題」，與本任務相關的都要遵守；找程式或素材先查該檔「專案地圖」（或它連結的地圖檔）。',
     ...(brief.readmeGaps?.length
       ? [
           `- ⚠ 專案規範還沒有${brief.readmeGaps.map(g => `「${g}」`).join('')}的內容：相關的事先問使用者，不要自行假設。`,
